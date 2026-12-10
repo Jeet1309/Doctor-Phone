@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +75,17 @@ import com.phonedoctor.plus.ui.checkIcon
 
 class TestHostActivity : FragmentActivity() {
     var onHomeDetected: (() -> Unit)? = null
+    var onVolumeDetected: ((Boolean, Boolean) -> Unit)? = null
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_VOLUME_UP -> if (onVolumeDetected != null) { onVolumeDetected?.invoke(true, false); return true }
+                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> if (onVolumeDetected != null) { onVolumeDetected?.invoke(false, true); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
@@ -94,10 +106,19 @@ class TestHostActivity : FragmentActivity() {
         val item = Checks.byId(id)
         val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val fullscreen = title.lowercase().let { t ->
+            t.contains("touch") || t.contains("display") || t.contains("multitouch") ||
+                t.contains("dead zone") || t.contains("dead pixel") || t.contains("camera") ||
+                t.contains("flash") || t.contains("gps") || t.contains("location")
+        }
+        if (fullscreen) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, true)
         }
 
         setContent {
@@ -137,11 +158,20 @@ private fun TestScreen(
     var bigResult by remember { mutableStateOf<Int?>(null) }
     var bigDetail by remember { mutableStateOf("") }
     val host = context as? TestHostActivity
+    var volUp by remember { mutableStateOf(false) }
+    var volDown by remember { mutableStateOf(false) }
     DisposableEffect(title) {
         if (title.lowercase().contains("home")) {
             host?.onHomeDetected = { autoResult = 1; autoDetail = "Home button detected" }
         }
-        onDispose { host?.onHomeDetected = null }
+        if (title.lowercase().contains("volume")) {
+            host?.onVolumeDetected = { up, down ->
+                if (up) volUp = true
+                if (down) volDown = true
+                if (volUp && volDown) { autoResult = 1; autoDetail = "Both volume keys detected" }
+            }
+        }
+        onDispose { host?.onHomeDetected = null; host?.onVolumeDetected = null }
     }
     LaunchedEffect(bigResult) {
         if (bigResult != null) {
@@ -163,7 +193,13 @@ private fun TestScreen(
 
     LaunchedEffect(auto) {
         if (auto) {
-            kotlinx.coroutines.delay(30_000)
+            val t = title.lowercase()
+            val wait = when {
+                t.contains("volume") || t.contains("nfc") -> 12_000L
+                t.contains("wi-fi") || t.contains("wifi") -> 20_000L
+                else -> 30_000L
+            }
+            kotlinx.coroutines.delay(wait)
             if (autoResult == null) onResult(2, "Skipped - no response")
         }
     }
@@ -210,7 +246,7 @@ private fun TestScreen(
 
     Scaffold(
         containerColor = Bg,
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        contentWindowInsets = if (fullscreenFor(title)) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) else androidx.compose.foundation.layout.WindowInsets.safeDrawing,
         topBar = {
             if (false)
             TopAppBar(
@@ -345,4 +381,11 @@ private fun testArt(title: String): Int? {
         t.contains("multitouch") || t.contains("touch") -> R.drawable.checkup_touch_circle_ring
         else -> null
     }
+}
+
+private fun fullscreenFor(title: String): Boolean {
+    val t = title.lowercase()
+    return t.contains("touch") || t.contains("display") || t.contains("multitouch") ||
+        t.contains("dead zone") || t.contains("dead pixel") || t.contains("camera") ||
+        t.contains("flash") || t.contains("gps") || t.contains("location")
 }

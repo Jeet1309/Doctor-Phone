@@ -1274,38 +1274,45 @@ private fun GpsMapTest(onAutoResult: (Int, String) -> Unit) {
 @Composable
 private fun WifiTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
-    val info = remember { DeviceInfoReader.read(context) }
-    var reachable by remember { mutableStateOf<Boolean?>(null) }
-    var checking by remember { mutableStateOf(false) }
+    var wifiOn by remember { mutableStateOf(false) }
+    var connected by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf("Turn Wi-Fi ON to start the test.") }
+    var checking by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        if (info.networkType == "Wi-Fi") {
-            checking = true
-            reachable = withContext(Dispatchers.IO) {
-                runCatching { InetAddress.getByName("1.1.1.1").isReachable(3000) }.getOrDefault(false)
+        val deadline = System.currentTimeMillis() + 15_000
+        var reachable = false
+        while (System.currentTimeMillis() < deadline) {
+            val info = DeviceInfoReader.read(context)
+            wifiOn = info.wifiEnabled
+            connected = info.networkType == "Wi-Fi"
+            detail = when {
+                !wifiOn -> "Turn Wi-Fi ON (waiting 15s) - please switch it on now."
+                !connected -> "Wi-Fi on, connecting to a network..."
+                else -> "Checking internet..."
             }
-            checking = false
-            if (reachable == true) onAutoResult(1, "Internet reachable over Wi-Fi")
-        } else {
-            onAutoResult(0, "Not connected to Wi-Fi")
+            if (info.networkType == "Wi-Fi") {
+                reachable = withContext(Dispatchers.IO) {
+                    runCatching { InetAddress.getByName("1.1.1.1").isReachable(3000) }.getOrDefault(false)
+                }
+                if (reachable) break
+            }
+            delay(600)
         }
+        checking = false
+        if (reachable) onAutoResult(1, "Internet reachable over Wi-Fi")
+        else onAutoResult(0, if (!wifiOn) "Wi-Fi was not turned on" else if (!connected) "No Wi-Fi connection" else "No internet over Wi-Fi")
     }
 
-    TestBody("Connect to a Wi-Fi network with internet.") {
+    TestBody("Connect to a Wi-Fi network with internet. You have 15 seconds to turn Wi-Fi on.") {
         CardBox {
-            Status("Wi-Fi: ${if (info.wifiEnabled) "On" else "Off"}", if (info.wifiEnabled) Green else Red)
-            Status("Network: ${info.wifiSsid ?: "—"}")
-            Status("IP: ${info.ipAddress ?: "—"}")
+            Status("Wi-Fi: ${if (wifiOn) "On" else "Off"}", if (wifiOn) Green else Red)
             Spacer(Modifier.height(8.dp))
-            Status(
-                when {
-                    checking -> "Checking internet…"
-                    reachable == true -> "Internet reachable"
-                    reachable == false -> "No internet"
-                    else -> "Not on Wi-Fi"
-                },
-                if (reachable == true) Green else TextSecondary,
-            )
+            Status(if (checking) detail else "Test finished", TextSecondary)
+            if (checking) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
         }
     }
 }
