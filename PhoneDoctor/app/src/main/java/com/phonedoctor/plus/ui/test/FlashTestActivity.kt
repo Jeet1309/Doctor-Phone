@@ -91,7 +91,7 @@ class FlashTestActivity : ComponentActivity(), SurfaceHolder.Callback {
             cam.setDisplayOrientation(90)
             cam.startPreview()
             shot(cam, flashOn = true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             finishWith(false, e.message ?: "Camera error")
         }
     }
@@ -100,6 +100,8 @@ class FlashTestActivity : ComponentActivity(), SurfaceHolder.Callback {
         stage++
         status?.text = if (flashOn) "Capturing with flash…" else "Capturing without flash…"
         val params = cam.parameters
+        val modes = params.supportedFlashModes
+        if (flashOn && (modes == null || !modes.contains(Camera.Parameters.FLASH_MODE_ON))) { finishWith(false, "No flash on this camera"); return }
         params.flashMode = if (flashOn) Camera.Parameters.FLASH_MODE_ON else Camera.Parameters.FLASH_MODE_OFF
         runCatching { cam.parameters = params }
         if (flashOn) {

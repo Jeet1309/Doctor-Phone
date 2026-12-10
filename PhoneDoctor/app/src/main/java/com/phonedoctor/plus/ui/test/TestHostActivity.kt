@@ -40,6 +40,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import com.phonedoctor.plus.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.core.content.ContextCompat
 import com.phonedoctor.plus.core.Bg
@@ -71,6 +73,13 @@ import com.phonedoctor.plus.data.Checks
 import com.phonedoctor.plus.ui.checkIcon
 
 class TestHostActivity : FragmentActivity() {
+    var onHomeDetected: (() -> Unit)? = null
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        onHomeDetected?.invoke()
+    }
+
 
     companion object {
         const val EXTRA_ID = "test_id"
@@ -125,6 +134,23 @@ private fun TestScreen(
     val context = LocalContext.current
     var autoDetail by remember { mutableStateOf("") }
     var autoResult by remember { mutableStateOf<Int?>(null) }
+    var bigResult by remember { mutableStateOf<Int?>(null) }
+    var bigDetail by remember { mutableStateOf("") }
+    val host = context as? TestHostActivity
+    DisposableEffect(title) {
+        if (title.lowercase().contains("home")) {
+            host?.onHomeDetected = { autoResult = 1; autoDetail = "Home button detected" }
+        }
+        onDispose { host?.onHomeDetected = null }
+    }
+    LaunchedEffect(bigResult) {
+        if (bigResult != null) {
+            kotlinx.coroutines.delay(1400)
+            val r = bigResult ?: 2
+            CheckupStore.set(context, item.id, r, bigDetail)
+            onClose()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -147,8 +173,7 @@ private fun TestScreen(
             val t = title.lowercase()
             val target = when {
                 t.contains("gps") || t.contains("location") -> MapTestActivity::class.java
-                t.contains("camera") -> CameraTestActivity::class.java
-                t.contains("flash") -> FlashTestActivity::class.java
+                t.contains("camera") || t.contains("flash") -> CameraTestActivity::class.java
                 else -> null
             }
             if (target != null) {
@@ -156,6 +181,7 @@ private fun TestScreen(
                     Intent(context, target)
                         .putExtra("check_id", item.id)
                         .putExtra("front", t.contains("front"))
+                        .putExtra("mode", if (t.contains("flash")) "flash" else "photo")
                 )
                 onResult(2, "Started - awaiting result")
             }
@@ -164,9 +190,14 @@ private fun TestScreen(
 
     LaunchedEffect(autoResult) {
         val r = autoResult
-        if (auto && r != null && !title.lowercase().contains("volume")) {
+        if (r == null) return@LaunchedEffect
+        if (auto) {
+            if (title.lowercase().contains("volume")) return@LaunchedEffect
             kotlinx.coroutines.delay(900)
             onResult(r, autoDetail)
+        } else {
+            bigDetail = autoDetail
+            bigResult = r
         }
     }
 
@@ -254,6 +285,23 @@ private fun TestScreen(
                     autoDetail = detail
                 },
             )
+            bigResult?.let { r ->
+                val ok = r == 1
+                Box(
+                    Modifier.fillMaxSize().background(if (ok) Color(0xFF2E9E6B) else Color(0xFFE5484D)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Close,
+                            contentDescription = null, tint = Color.White, modifier = Modifier.size(120.dp),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(if (ok) "PASS" else "FAIL", color = Color.White, fontSize = 48.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text(bigDetail, color = Color.White.copy(alpha = 0.9f), fontSize = 16.sp)
+                    }
+                }
+            }
         }
     }
 }
