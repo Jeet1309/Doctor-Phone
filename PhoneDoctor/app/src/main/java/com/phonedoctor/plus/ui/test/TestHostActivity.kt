@@ -92,6 +92,11 @@ class TestHostActivity : FragmentActivity() {
         onHomeDetected?.invoke()
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4321) finish()
+    }
+
 
     companion object {
         const val EXTRA_ID = "test_id"
@@ -197,6 +202,11 @@ private fun TestScreen(
             val wait = when {
                 t.contains("volume") || t.contains("nfc") -> 12_000L
                 t.contains("wi-fi") || t.contains("wifi") -> 20_000L
+                t.contains("touch") || t.contains("display") -> 22_000L
+                t.contains("camera") || t.contains("flash") -> 35_000L
+                t.contains("gps") || t.contains("location") -> 45_000L
+                t.contains("storage") || t.contains("cpu") || t.contains("memory") -> 90_000L
+                t.contains("speaker") || t.contains("receiver") || t.contains("microphone") -> 35_000L
                 else -> 30_000L
             }
             kotlinx.coroutines.delay(wait)
@@ -274,7 +284,7 @@ private fun TestScreen(
             )
         },
         bottomBar = {
-            if (!auto) Column(Modifier.background(Bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            if (!auto && !fullscreenFor(title)) Column(Modifier.background(Bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 autoResult?.let {
                     Text(
                         autoDetail.ifBlank { "Test complete" },
@@ -369,7 +379,6 @@ private fun ResultButton(
 private fun testArt(title: String): Int? {
     val t = title.lowercase()
     return when {
-        t.contains("speaker") || t.contains("receiver") || t.contains("earphone") || t.contains("earphone") -> R.drawable.ear_7
         t.contains("gps") || t.contains("location") -> R.drawable.checkup_banner_bg_for_gps
         t.contains("vibrat") -> R.drawable.ear_1
         t.contains("nfc") -> R.drawable.nfc_tap

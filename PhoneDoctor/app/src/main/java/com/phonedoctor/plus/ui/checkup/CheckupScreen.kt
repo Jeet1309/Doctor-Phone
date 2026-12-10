@@ -198,12 +198,12 @@ fun CheckupScreen(
                                 Button(
                                     onClick = onReport,
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Blue.copy(alpha = 0.16f), contentColor = Blue),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Blue, contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Certificate", style = MaterialTheme.typography.labelLarge)
+                                    Text("View certificate", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }

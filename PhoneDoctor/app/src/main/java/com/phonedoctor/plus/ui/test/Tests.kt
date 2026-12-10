@@ -65,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,20 +118,20 @@ fun TestContent(item: CheckItem, onAutoResult: (Int, String) -> Unit) {
         2 -> DisplayTest(onAutoResult)
         3 -> AudioAutoTest("Earphones", true, onAutoResult)
         4 -> AudioAutoTest("Speaker", false, onAutoResult)
-        5 -> CellularTest(onAutoResult)
+        5 -> CallTest(onAutoResult)
         6 -> HeadsetJackTest(onAutoResult)
-        7 -> MotionSensorTest(Sensor.TYPE_ACCELEROMETER, "Tilt the phone in every direction.", onAutoResult)
-        8 -> MotionSensorTest(Sensor.TYPE_GYROSCOPE, "Rotate the phone in your hand.", onAutoResult)
+        7 -> AccelerometerGameTest(onAutoResult)
+        8 -> GyroShakeTest(onAutoResult)
         9 -> ProximityTest(onAutoResult)
         10 -> CompassTest(onAutoResult)
         11 -> StorageTest(onAutoResult)
         12 -> MemoryTest(onAutoResult)
         13 -> SpecTest(onAutoResult)
         14 -> CpuTest(onAutoResult)
-        15 -> CameraLauncher(true, onAutoResult)
-        16 -> CameraLauncher(false, onAutoResult)
+        15 -> CameraLauncher(true, item.id, onAutoResult)
+        16 -> CameraLauncher(false, item.id, onAutoResult)
         17 -> VibratorTest(onAutoResult)
-        18 -> FlashTest(onAutoResult)
+        18 -> FlashTest(item.id, onAutoResult)
         19 -> GpsMapTest(onAutoResult)
         20 -> CellularTest(onAutoResult)
         22 -> WifiTest(onAutoResult)
@@ -201,12 +202,13 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
 
     LaunchedEffect(phase, cleared.size) {
         if (cleared.size == dots.size) {
-            if (phase == 0) {
+            if (phase == 0 && maxPointers >= 2) {
                 delay(500)
                 phase = 1
                 cleared.clear()
-            } else {
-                onAutoResult(1, "2-point and 4-point multitouch detected")
+                maxPointers = 0
+            } else if (phase == 1 && maxPointers >= 4) {
+                onAutoResult(1, "4 simultaneous touch points detected")
             }
         }
     }
@@ -267,9 +269,15 @@ private fun DeadZoneTest(onAutoResult: (Int, String) -> Unit) {
     val cols = 8
     val rows = 14
     val cleared = remember { mutableStateMapOf<Int, Boolean>() }
+    var seconds by remember { mutableIntStateOf(10) }
+    var done by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        while (seconds > 0) { delay(1000); seconds-- }
+        if (!done && cleared.size == cols * rows) { done = true; onAutoResult(1, "Whole touch panel responded") }
+    }
     LaunchedEffect(cleared.size) {
-        if (cleared.size == cols * rows) onAutoResult(1, "Whole touch panel responded")
+        if (seconds == 0 && !done && cleared.size == cols * rows) { done = true; onAutoResult(1, "Whole touch panel responded") }
     }
 
     Box(
@@ -277,16 +285,27 @@ private fun DeadZoneTest(onAutoResult: (Int, String) -> Unit) {
             .fillMaxSize()
             .background(Surface1)
             .pointerInput(Unit) {
+                var lastX = -1f
+                var lastY = -1f
+                fun mark(x: Float, y: Float) {
+                    val c = (x / size.width * cols).toInt().coerceIn(0, cols - 1)
+                    val r = (y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                    cleared[r * cols + c] = true
+                }
                 detectDragGestures(
-                    onDragStart = { offset ->
-                        val c = (offset.x / size.width * cols).toInt().coerceIn(0, cols - 1)
-                        val r = (offset.y / size.height * rows).toInt().coerceIn(0, rows - 1)
-                        cleared[r * cols + c] = true
-                    },
+                    onDragStart = { offset -> lastX = offset.x; lastY = offset.y; mark(offset.x, offset.y) },
                     onDrag = { change, _ ->
-                        val c = (change.position.x / size.width * cols).toInt().coerceIn(0, cols - 1)
-                        val r = (change.position.y / size.height * rows).toInt().coerceIn(0, rows - 1)
-                        cleared[r * cols + c] = true
+                        val x = change.position.x
+                        val y = change.position.y
+                        if (lastX >= 0f) {
+                            val steps = (kotlin.math.hypot((x - lastX).toDouble(), (y - lastY).toDouble()) / 12.0).toInt().coerceIn(1, 200)
+                            for (i in 1..steps) {
+                                val t = i / steps.toFloat()
+                                mark(lastX + (x - lastX) * t, lastY + (y - lastY) * t)
+                            }
+                        }
+                        mark(x, y)
+                        lastX = x; lastY = y
                     },
                 )
             },
@@ -307,9 +326,15 @@ private fun DeadZoneTest(onAutoResult: (Int, String) -> Unit) {
         }
         Text(
             "Swipe over every tile",
-            color = Color.White.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF446D8C),
+            style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+        )
+        Text(
+            "${seconds}s",
+            color = Color(0xFF4F829F),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
         )
     }
 }
@@ -662,6 +687,125 @@ private fun MotionSensorTest(type: Int, instruction: String, onAutoResult: (Int,
 }
 
 @Composable
+private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) }
+    var missing by remember { mutableStateOf(false) }
+    val tilt = remember { floatArrayOf(0f, 0f) }
+    var ball by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
+    val targets = remember {
+        listOf(Offset(0.22f, 0.22f), Offset(0.78f, 0.24f), Offset(0.24f, 0.76f), Offset(0.76f, 0.78f))
+    }
+    val hit = remember { mutableStateListOf(false, false, false, false) }
+    var done by remember { mutableStateOf(false) }
+
+    DisposableEffect(sensor) {
+        if (sensor == null) missing = true else {
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    tilt[0] = e.values[0]; tilt[1] = e.values[1]
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(l, sensor, SensorManager.SENSOR_DELAY_GAME)
+            onDispose { sm.unregisterListener(l) }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(Unit) {
+        if (missing) { onAutoResult(0, "No accelerometer"); return@LaunchedEffect }
+        while (!done) {
+            val dx = (-tilt[0] / 9.8f).coerceIn(-1f, 1f) * 0.02f
+            val dy = (tilt[1] / 9.8f).coerceIn(-1f, 1f) * 0.02f
+            ball = Offset((ball.x + dx).coerceIn(0.05f, 0.95f), (ball.y + dy).coerceIn(0.05f, 0.95f))
+            targets.forEachIndexed { i, t ->
+                if (!hit[i] && (ball - t).getDistance() < 0.09f) hit[i] = true
+            }
+            if (hit.all { it }) { done = true; onAutoResult(1, "Ball reached all 4 targets - accelerometer works") }
+            delay(16)
+        }
+    }
+
+    TestBody("Tilt the phone to roll the blue ball onto every dot. Reach all 4 dots to pass.") {
+        CardBox {
+            if (missing) Status("Sensor not found", Red) else {
+                Canvas(Modifier.fillMaxWidth().height(320.dp)) {
+                    targets.forEachIndexed { i, t ->
+                        drawCircle(
+                            if (hit[i]) Green.copy(alpha = 0.5f) else Color(0xFFB8D4E8),
+                            radius = 22f,
+                            center = Offset(t.x * size.width, t.y * size.height),
+                        )
+                    }
+                    drawCircle(Blue, radius = 20f, center = Offset(ball.x * size.width, ball.y * size.height))
+                }
+                Status("${hit.count { it }}/4 targets reached", if (hit.all { it }) Green else TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GyroShakeTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) }
+    var missing by remember { mutableStateOf(false) }
+    var total by remember { mutableFloatStateOf(0f) }
+    var displayAngle by remember { mutableFloatStateOf(0f) }
+    var done by remember { mutableStateOf(false) }
+
+    DisposableEffect(sensor) {
+        if (sensor == null) missing = true else {
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    val v = e.values
+                    val mag = (abs(v[0]) + abs(v[1]) + abs(v[2])) * 57.3f * 0.02f
+                    total += mag
+                    displayAngle += v[2] * 57.3f * 0.02f
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(l, sensor, SensorManager.SENSOR_DELAY_GAME)
+            onDispose { sm.unregisterListener(l) }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(total) {
+        if (!missing && !done && total > 720f) { done = true; onAutoResult(1, "Gyroscope detected rotation") }
+    }
+
+    TestBody("Shake and rotate the phone in your hand like the icon shows. Rotate it fully a couple of times.") {
+        CardBox {
+            if (missing) Status("Sensor not found", Red) else {
+                Canvas(Modifier.fillMaxWidth().height(260.dp)) {
+                    val c = center
+                    val r = minOf(size.width, size.height) / 2 - 18f
+                    drawCircle(Color(0xFFC9D6E0), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(5f))
+                    rotate(displayAngle) {
+                        drawRoundRect(
+                            Color(0xFF8FB8D4),
+                            topLeft = Offset(c.x - 36f, c.y - 78f),
+                            size = androidx.compose.ui.geometry.Size(72f, 150f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f),
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { (total / 720f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                    color = Blue, trackColor = Surface2,
+                )
+                Status("Rotation: ${total.toInt()}° / 720°", TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProximityTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
     val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
@@ -777,15 +921,19 @@ private fun SensorValueTest(type: Int, label: String, onAutoResult: (Int, String
     val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     val sensor = remember { sm.getDefaultSensor(type) }
     var value by remember { mutableFloatStateOf(0f) }
-    var has by remember { mutableStateOf(false) }
+    var min by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    var max by remember { mutableFloatStateOf(-Float.MAX_VALUE) }
     var missing by remember { mutableStateOf(false) }
+    var passed by remember { mutableStateOf(false) }
 
     DisposableEffect(sensor) {
         if (sensor == null) missing = true else {
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
-                    value = event.values.firstOrNull() ?: 0f
-                    has = true
+                    val v = event.values.firstOrNull() ?: 0f
+                    value = v
+                    if (v < min) min = v
+                    if (v > max) max = v
                 }
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
             }
@@ -795,11 +943,20 @@ private fun SensorValueTest(type: Int, label: String, onAutoResult: (Int, String
         onDispose { }
     }
 
-    LaunchedEffect(has) { if (has) onAutoResult(1, "$label sensor reporting") }
+    LaunchedEffect(min, max) {
+        if (!missing && !passed) {
+            val range = max - min
+            val enough = if (type == Sensor.TYPE_LIGHT) range > 15f else range > 0.05f || max > 0f
+            if (enough) { passed = true; onAutoResult(1, "$label changed from %.1f to %.1f".format(min, max)) }
+        }
+    }
 
-    TestBody("Cover the sensor and move toward light.") {
+    TestBody("Cover the sensor, then uncover it / move toward light.") {
         CardBox {
-            if (missing) Status("Sensor not found", Red) else Status("$label: " + String.format(Locale.US, "%.2f", value))
+            if (missing) Status("Sensor not found", Red) else {
+                Status("$label: " + String.format(Locale.US, "%.2f", value))
+                Status("Range: " + String.format(Locale.US, "%.2f", (max - min).coerceAtLeast(0f)), TextSecondary)
+            }
         }
     }
 }
@@ -1069,28 +1226,6 @@ private suspend fun recordRms(context: Context, ms: Int): Double = withContext(D
 }
 
 @Composable
-private fun FlashTest(onAutoResult: (Int, String) -> Unit) {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val detail = result.data?.getStringExtra(FlashTestActivity.EXTRA_DETAIL).orEmpty()
-        when (result.resultCode) {
-            Activity.RESULT_OK -> onAutoResult(1, detail.ifBlank { "Flash works" })
-            Activity.RESULT_CANCELED -> onAutoResult(0, detail.ifBlank { "Flash not detected" })
-        }
-    }
-    val context = LocalContext.current
-
-    TestBody("Captures one photo with the flash and one without, then compares brightness.") {
-        CardBox {
-            Status("Flash on / off comparison")
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = { launcher.launch(Intent(context, FlashTestActivity::class.java)) }, shape = RoundedCornerShape(12.dp)) {
-                Text("Start flash test")
-            }
-        }
-    }
-}
-
-@Composable
 private fun VolumeButtonTest(onAutoResult: (Int, String) -> Unit) {
     val view = LocalView.current
     var up by remember { mutableStateOf(false) }
@@ -1318,6 +1453,29 @@ private fun WifiTest(onAutoResult: (Int, String) -> Unit) {
 }
 
 @Composable
+private fun CallTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    val simReady = tm?.simState == TelephonyManager.SIM_STATE_READY
+    val operator = tm?.networkOperatorName.orEmpty()
+    val service = tm?.serviceState?.state == android.telephony.ServiceState.STATE_IN_SERVICE
+    LaunchedEffect(Unit) {
+        when {
+            tm == null -> onAutoResult(2, "Telephony not available")
+            !simReady -> onAutoResult(0, "No SIM card ready")
+            else -> onAutoResult(if (service) 1 else 0, "SIM ready, network ${if (service) "in service" else "not in service"} ($operator)")
+        }
+    }
+    TestBody("Checks that the SIM is ready and the phone is registered on a network.") {
+        CardBox {
+            Status("SIM: ${if (simReady) "Ready" else "Not ready"}", if (simReady) Green else Red)
+            Status("Network: $operator", TextSecondary)
+            Status("Service: ${if (service) "In service" else "No service"}", if (service) Green else Red)
+        }
+    }
+}
+
+@Composable
 private fun CellularTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
     val tm = remember { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }
@@ -1369,20 +1527,50 @@ private fun BluetoothTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
     val adapter = remember { android.bluetooth.BluetoothAdapter.getDefaultAdapter() }
     var enabled by remember { mutableStateOf(adapter?.isEnabled == true) }
-    var count by remember { mutableIntStateOf(0) }
+    var found by remember { mutableIntStateOf(0) }
+    var scanning by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        runCatching { count = adapter?.bondedDevices?.size ?: 0 }
-        if (enabled) onAutoResult(1, "Bluetooth is enabled")
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent?.action == android.bluetooth.BluetoothDevice.ACTION_FOUND) found++
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(android.bluetooth.BluetoothDevice.ACTION_FOUND)
+            addAction(android.bluetooth.BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) }; runCatching { adapter?.cancelDiscovery() } }
     }
 
-    TestBody("Turn Bluetooth on and pair a device.") {
+    LaunchedEffect(Unit) {
+        delay(800)
+        enabled = adapter?.isEnabled == true
+        if (adapter != null && enabled) {
+            scanning = true
+            runCatching { adapter.startDiscovery() }
+            delay(8000)
+            scanning = false
+            runCatching { adapter.cancelDiscovery() }
+            val bonded = runCatching { adapter.bondedDevices?.size ?: 0 }.getOrDefault(0)
+            val ok = found > 0 || bonded > 0
+            if (!finished) {
+                finished = true
+                onAutoResult(if (ok) 1 else 0, "Bluetooth scan: found $found, paired $bonded")
+            }
+        } else if (!finished) {
+            finished = true
+            onAutoResult(0, "Bluetooth is off")
+        }
+    }
+
+    TestBody("Turn Bluetooth ON. The test scans for nearby devices to confirm the radio works.") {
         CardBox {
-            Status("Adapter: ${if (adapter == null) "Not available" else "Available"}", if (adapter != null) Green else Red)
-            Status("Enabled: $enabled", if (enabled) Green else TextSecondary)
-            Status("Paired devices: $count", TextSecondary)
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = { runCatching { enabled = adapter?.isEnabled == true } }, shape = RoundedCornerShape(12.dp)) { Text("Refresh") }
+            Status("Enabled: $enabled", if (enabled) Green else Red)
+            Status(if (scanning) "Scanning for devices..." else "Scan finished", if (scanning) Blue else TextSecondary)
+            Status("Discovered: $found", if (found > 0) Green else TextSecondary)
         }
     }
 }
@@ -1468,7 +1656,7 @@ private fun FingerprintTest(onAutoResult: (Int, String) -> Unit) {
                     onAutoResult(1, "Fingerprint authentication succeeded")
                 }
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { message = errString.toString() }
-                override fun onAuthenticationFailed() { message = "Not recognised, try again" }
+                override fun onAuthenticationFailed() { message = "Finger detected"; onAutoResult(1, "Finger detected on sensor (any finger accepted)") }
             },
         )
         biometric.authenticate(
@@ -1511,27 +1699,46 @@ private fun KnoxTest(onAutoResult: (Int, String) -> Unit) {
 }
 
 @Composable
-private fun CameraLauncher(front: Boolean, onAutoResult: (Int, String) -> Unit) {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val detail = result.data?.getStringExtra(CameraTestActivity.EXTRA_DETAIL).orEmpty()
-        when (result.resultCode) {
-            Activity.RESULT_OK -> onAutoResult(1, detail.ifBlank { "Photo captured" })
-            Activity.RESULT_CANCELED -> if (detail.isNotBlank()) onAutoResult(0, detail)
-        }
-    }
+private fun CameraLauncher(front: Boolean, checkId: Int, onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
-
-    TestBody(if (front) "Front camera opens and captures automatically." else "Rear camera opens and captures automatically.") {
+    val activity = context as? Activity
+    TestBody(if (front) "Front camera opens and captures automatically. Confirm the photo on the next screen." else "Rear camera opens and captures automatically. Confirm the photo on the next screen.") {
         CardBox {
             Button(
                 onClick = {
-                    launcher.launch(
+                    activity?.startActivityForResult(
                         Intent(context, CameraTestActivity::class.java)
-                            .putExtra(CameraTestActivity.EXTRA_FRONT, front),
+                            .putExtra(CameraTestActivity.EXTRA_FRONT, front)
+                            .putExtra(CameraTestActivity.EXTRA_CHECK_ID, checkId)
+                            .putExtra(CameraTestActivity.EXTRA_MODE, "photo"),
+                        4321,
                     )
                 },
                 shape = RoundedCornerShape(12.dp),
             ) { Text("Open ${if (front) "front" else "rear"} camera") }
+        }
+    }
+}
+
+@Composable
+private fun FlashTest(checkId: Int, onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    TestBody("Captures one photo with flash and one without, then compares brightness. Keep the lens 20-30 cm from a surface.") {
+        CardBox {
+            Status("Flash on / off comparison")
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    activity?.startActivityForResult(
+                        Intent(context, CameraTestActivity::class.java)
+                            .putExtra(CameraTestActivity.EXTRA_CHECK_ID, checkId)
+                            .putExtra(CameraTestActivity.EXTRA_MODE, "flash"),
+                        4321,
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+            ) { Text("Start flash test") }
         }
     }
 }

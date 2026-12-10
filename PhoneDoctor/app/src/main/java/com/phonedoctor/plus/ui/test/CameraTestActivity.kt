@@ -131,6 +131,64 @@ class CameraTestActivity : ComponentActivity(), SurfaceHolder.Callback {
                 finishWith(false, "No flash on this camera"); return
             }
             p.flashMode = if (flashOnState) Camera.Parameters.FLASH_MODE_ON else Camera.Parameters.FLASH_MODE_OFF
+            runCatching { p.focusMode = Camera.Parameters.FOCUS_MODE_AUTO }
+            runCatching { cam.parameters = p }
+            status?.text = if (flashOnState) "Focusing, then flash..." else "Focusing, then no flash..."
+            val settle = if (flashOnState) 1400L else 900L
+            var fired = false
+            fun shootNow() {
+                if (fired) return
+                fired = true
+                status?.text = if (flashOnState) "Capturing with flash..." else "Capturing without flash..."
+                try {
+                    cam.takePicture(null, null) { data, _ ->
+                        val bmp = runCatching { BitmapFactory.decodeByteArray(data, 0, data.size) }.getOrNull()
+                        if (bmp == null) { finishWith(false, "Could not decode photo"); return@takePicture }
+                        val b = centerBrightness(bmp); bmp.recycle()
+                        if (flashOnState) {
+                            brightOn = b
+                            runOnUiThread {
+                                runCatching { cam.startPreview() }
+                                Handler(Looper.getMainLooper()).postDelayed({ shootFlash(false) }, 900)
+                            }
+                        } else {
+                            brightOff = b
+                            finishWith(brightOn > brightOff, "Flash %.0f vs off %.0f".format(brightOn, brightOff))
+                        }
+                    }
+                } catch (t: Throwable) { finishWith(false, t.message ?: "Capture failed") }
+            }
+            cam.autoFocus { _, _ -> Handler(Looper.getMainLooper()).postDelayed({ shootNow() }, settle) }
+            Handler(Looper.getMainLooper()).postDelayed({ shootNow() }, settle + 1800)
+        } catch (t: Throwable) { finishWith(false, t.message ?: "Flash error") }
+    }
+
+    private fun centerBrightness(bmp: Bitmap): Double {
+        val w = (bmp.width * 0.55f).toInt().coerceAtLeast(32)
+        val h = (bmp.height * 0.55f).toInt().coerceAtLeast(32)
+        val x0 = (bmp.width - w) / 2
+        val y0 = (bmp.height - h) / 2
+        val crop = Bitmap.createBitmap(bmp, x0, y0, w, h)
+        val scaled = Bitmap.createScaledBitmap(crop, 90, 90, true)
+        var sum = 0.0
+        for (yy in 0 until 90) for (xx in 0 until 90) {
+            val p = scaled.getPixel(xx, yy)
+            sum += (Color.red(p) + Color.green(p) + Color.blue(p)) / 3.0
+        }
+        if (scaled !== crop) scaled.recycle()
+        if (crop !== bmp) crop.recycle()
+        return sum / (90 * 90)
+    }
+
+    private fun unusedOldShootFlash(flashOnState: Boolean) {
+        val cam = camera ?: return
+        try {
+            val p = cam.parameters
+            val modes = p.supportedFlashModes
+            if (flashOnState && (modes == null || !modes.contains(Camera.Parameters.FLASH_MODE_ON))) {
+                finishWith(false, "No flash on this camera"); return
+            }
+            p.flashMode = if (flashOnState) Camera.Parameters.FLASH_MODE_ON else Camera.Parameters.FLASH_MODE_OFF
             runCatching { cam.parameters = p }
             status?.text = if (flashOnState) "Capturing with flash..." else "Capturing without flash..."
             cam.autoFocus { _, _ ->

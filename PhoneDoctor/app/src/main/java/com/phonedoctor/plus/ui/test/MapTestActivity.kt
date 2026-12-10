@@ -164,7 +164,7 @@ class MapTestActivity : ComponentActivity() {
 
     private fun finishWith(ok: Boolean, detail: String) {
         intent.getIntExtra(EXTRA_CHECK_ID, -1).takeIf { it >= 0 }?.let {
-            com.phonedoctor.plus.data.CheckupStore.set(this, it, if (ok) 1 else 0, detail)
+            com.phonedoctor.plus.data.CheckupStore.set(this, it, if (ok) 1 else 2, detail)
         }
         setResult(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Intent().putExtra(EXTRA_DETAIL, detail))
         finish()
