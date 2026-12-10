@@ -75,12 +75,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -97,6 +99,7 @@ import com.phonedoctor.plus.data.CheckItem
 import com.phonedoctor.plus.data.DeviceInfoReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -211,7 +214,7 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B1220))
+            .background(Color(0xFFF4F6F8))
             .pointerInput(phase) {
                 awaitPointerEventScope {
                     while (true) {
@@ -233,22 +236,28 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
             dots.forEachIndexed { index, dot ->
                 val on = cleared[index] == true
                 drawCircle(
-                    color = if (on) Green.copy(alpha = 0.25f) else Blue.copy(alpha = 0.85f),
-                    radius = (if (on) 12f else 34f) * density,
+                    color = if (on) Green.copy(alpha = 0.35f) else Color(0xFFB8D4E8),
+                    radius = (if (on) 16f else 40f) * density,
                     center = Offset(dot.x * size.width, dot.y * size.height),
                 )
                 drawCircle(
-                    color = if (on) Green else Color.White,
-                    radius = (if (on) 7f else 12f) * density,
+                    color = if (on) Color.White else Color(0xFF8FB8D4),
+                    radius = (if (on) 10f else 16f) * density,
                     center = Offset(dot.x * size.width, dot.y * size.height),
                 )
             }
         }
         Text(
-            if (phase == 0) "Touch both points (2 fingers)" else "Touch all four points (4 fingers)",
-            color = Color.White.copy(alpha = 0.8f),
-            style = MaterialTheme.typography.bodySmall,
+            "Touch the appearing circles at the same time.",
+            color = Color(0xFF446D8C),
+            style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+        )
+        Text(
+            "${dots.size - cleared.size}",
+            color = Color(0xFF4F829F),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
         )
     }
 }
@@ -454,31 +463,57 @@ private fun AudioAutoTest(
     receiver: Boolean = false,
 ) {
     val context = LocalContext.current
+    val freqs = listOf(300, 2000, 8000, 12000)
+    var states by remember { mutableStateOf(List(freqs.size) { 0 }) }
     var running by remember { mutableStateOf(true) }
-    var detail by remember { mutableStateOf("Preparing…") }
-    var result by remember { mutableStateOf<LoopResult?>(null) }
+    var detail by remember { mutableStateOf("Preparing...") }
     val scope = rememberCoroutineScope()
 
     fun start() {
         running = true
-        detail = "Playing and listening…"
+        states = List(freqs.size) { 0 }
         scope.launch {
-            val res = playAndListen(context, receiver = receiver, headset = headset)
-            result = res
-            detail = res.detail
+            var passes = 0
+            freqs.forEachIndexed { i, f ->
+                states = states.toMutableList().also { it[i] = 3 }
+                detail = "Checking ${f}Hz..."
+                val r = playAndListen(context, freqHz = f, receiver = receiver, headset = headset)
+                states = states.toMutableList().also { it[i] = if (r.ok) 1 else 2 }
+                if (r.ok) passes++
+            }
             running = false
-            if (res.ok) onAutoResult(1, res.detail) else onAutoResult(0, res.detail)
+            val ok = passes >= 3
+            detail = "$passes/${freqs.size} frequencies detected" +
+                if (!ok) " - check volume / remove earphones" else ""
+            onAutoResult(if (ok) 1 else 0, detail)
         }
     }
 
     LaunchedEffect(Unit) { start() }
 
-    TestBody("$title: plays a tone and listens through the microphone automatically.") {
+    val instructions = when {
+        receiver -> "1. Remove earphones.  2. Turn the volume up to maximum.  3. Noise may affect results."
+        else -> "1. Remove earphones.  2. Turn the volume up to maximum.  3. Noise may affect results."
+    }
+    TestBody("$title. $instructions") {
         CardBox {
-            Status(detail, if (result?.ok == true) Green else if (result?.ok == false) Red else TextSecondary)
-            Spacer(Modifier.height(10.dp))
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else Button(onClick = ::start, shape = RoundedCornerShape(12.dp)) { Text("Retry") }
+            freqs.forEachIndexed { i, f ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${if (f >= 8000) "High" else if (f >= 2000) "Mid" else "Low"} ${f}Hz",
+                        color = TextPrimary, modifier = Modifier.weight(1f))
+                    Text(
+                        when (states[i]) { 1 -> "\u2713"; 2 -> "\u2717"; 3 -> "..." ; else -> "\u25CB" },
+                        color = when (states[i]) { 1 -> Green; 2 -> Red; else -> TextSecondary },
+                        fontSize = 18.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (running) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+                Status(detail, if (detail.contains("3/") || detail.contains("4/")) Green else Red)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = ::start, shape = RoundedCornerShape(12.dp)) { Text("Retry") }
+            }
         }
     }
 }
@@ -600,6 +635,27 @@ private fun MotionSensorTest(type: Int, instruction: String, onAutoResult: (Int,
                     color = Blue,
                     trackColor = Surface2,
                 )
+                Spacer(Modifier.height(14.dp))
+                Canvas(Modifier.fillMaxWidth().height(200.dp)) {
+                    val cx = size.width / 2
+                    val cy = size.height / 2
+                    val r = minOf(cx, cy) - 10f
+                    drawCircle(Color(0xFFB8D4E8), radius = r, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+                    if (type == Sensor.TYPE_ACCELEROMETER && values.size >= 2) {
+                        val bx = cx + (values[0] / 9.8f).coerceIn(-1f, 1f) * r * 0.7f
+                        val by = cy - (values[1] / 9.8f).coerceIn(-1f, 1f) * r * 0.7f
+                        drawCircle(Color(0xFF4F829F), radius = 26f, center = Offset(bx, by))
+                    } else {
+                        rotate((values.getOrNull(2) ?: 0f) * 8f, Offset(cx, cy)) {
+                            drawRoundRect(
+                                Color(0xFF8FB8D4),
+                                topLeft = Offset(cx - 34f, cy - 70f),
+                                size = androidx.compose.ui.geometry.Size(68f, 140f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -686,7 +742,23 @@ private fun CompassTest(onAutoResult: (Int, String) -> Unit) {
     TestBody(if (missing) "No compass / rotation sensor." else "Rotate the phone through a full circle.") {
         CardBox {
             if (missing) Status("Sensor not found", Red) else {
-                Status("Heading: ${heading.toInt()}°")
+                Canvas(Modifier.fillMaxWidth().height(240.dp)) {
+                    val c = center
+                    val r = minOf(size.width, size.height) / 2 - 14f
+                    for (i in 0 until 36) {
+                        drawArc(
+                            Color(0xFFC9D6E0), i * 10f, 6f, false,
+                            topLeft = Offset(c.x - r, c.y - r),
+                            size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f),
+                        )
+                    }
+                    rotate(heading) {
+                        drawLine(Blue, c, Offset(c.x, c.y - r * 0.82f), strokeWidth = 6f)
+                    }
+                    drawCircle(Blue, 9f, c)
+                }
+                Status("Heading: ${heading.toInt()}°", TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
                     progress = { (total / 360f).coerceIn(0f, 1f) },
@@ -927,21 +999,72 @@ private fun VibratorTest(onAutoResult: (Int, String) -> Unit) {
             context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
     }
-    LaunchedEffect(Unit) {
-        if (vibrator.hasVibrator()) {
+    var detail by remember { mutableStateOf("Checking vibrator...") }
+    var ok by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun run() {
+        scope.launch {
+            ok = null
+            detail = "Checking vibrator..."
+            if (!vibrator.hasVibrator()) {
+                ok = false; detail = "No vibrator"; onAutoResult(0, detail); return@launch
+            }
+            val rmsJob = async(Dispatchers.IO) { recordRms(context, 2200) }
+            delay(250)
             if (Build.VERSION.SDK_INT >= 26) {
                 vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 600), -1))
             } else {
                 @Suppress("DEPRECATION")
                 vibrator.vibrate(longArrayOf(0, 400, 200, 400, 200, 600), -1)
             }
-            delay(1800)
-            onAutoResult(1, "Vibration pattern played")
-        } else onAutoResult(0, "No vibrator")
+            val rms = rmsJob.await()
+            val heard = rms > 0.015
+            ok = heard
+            detail = if (heard) "Vibration heard (%.3f)".format(rms)
+            else "Not heard (%.3f) - place the phone on a flat hard surface".format(rms)
+            onAutoResult(if (heard) 1 else 0, detail)
+        }
     }
 
-    TestBody("The phone vibrates automatically.") {
-        CardBox { Status(if (vibrator.hasVibrator()) "Vibrating…" else "No vibrator", if (vibrator.hasVibrator()) Green else Red) }
+    LaunchedEffect(Unit) { run() }
+
+    TestBody("Now we are going to test the vibration. Put the phone on a flat, hard surface (table) and keep it still so the vibration is audible.") {
+        CardBox {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Checking vibrator", color = TextPrimary, modifier = Modifier.weight(1f))
+                Text(if (ok == true) "\u2713" else if (ok == false) "\u2717" else "...",
+                    color = if (ok == true) Green else if (ok == false) Red else TextSecondary, fontSize = 18.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(detail, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            if (ok == false) {
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = ::run, shape = RoundedCornerShape(12.dp)) { Text("Retry") }
+            }
+        }
+    }
+}
+
+private suspend fun recordRms(context: Context, ms: Int): Double = withContext(Dispatchers.IO) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@withContext 0.0
+    val sr = 44100
+    var rec: AudioRecord? = null
+    try {
+        val min = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        rec = AudioRecord(MediaRecorder.AudioSource.MIC, sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min.coerceAtLeast(4096) * 2)
+        rec.startRecording()
+        val buf = ShortArray(sr * ms / 1000)
+        var off = 0
+        while (off < buf.size) {
+            val n = rec.read(buf, off, buf.size - off)
+            if (n <= 0) break
+            off += n
+        }
+        if (off == 0) return@withContext 0.0
+        Math.sqrt(buf.take(off).sumOf { it.toDouble() * it } / off) / Short.MAX_VALUE
+    } catch (t: Throwable) { 0.0 } finally {
+        runCatching { rec?.stop() }; runCatching { rec?.release() }
     }
 }
 
