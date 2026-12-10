@@ -1,0 +1,15 @@
+{
+  "name": "phone-doctor-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OTP auth + user database only. Pricing and device tests run on the phone.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

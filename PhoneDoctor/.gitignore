@@ -1,0 +1,23 @@
+# Android
+*.iml
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing
+*.jks
+*.keystore
+keystore.properties
+
+# Server
+server/node_modules/
+server/.env
+server/data/
+
+# Tooling
+.idea/
+.DS_Store
+Thumbs.db

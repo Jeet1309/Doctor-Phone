@@ -1,0 +1,20 @@
+﻿# build output
+PhoneDoctor/app/build/
+PhoneDoctor/build/
+PhoneDoctor/.gradle/
+PhoneDoctor/local.properties
+PhoneDoctor/.idea/
+# artifacts
+*.apk
+*.aab
+*.jks
+*.keystore
+# reference material (not our source)
+OriginalDecompiled/
+issue/
+# server
+PhoneDoctor/server/node_modules/
+PhoneDoctor/server/data/
+PhoneDoctor/server/.env
+# misc
+.DS_Store

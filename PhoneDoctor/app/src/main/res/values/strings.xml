@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Phone Doctor</string>
+    <string name="login_title">Sign in</string>
+    <string name="login_subtitle">Enter your mobile number to continue</string>
+    <string name="phone_hint">Mobile number</string>
+    <string name="send_otp">Send OTP</string>
+    <string name="otp_title">Verify OTP</string>
+    <string name="otp_subtitle">Enter the 6-digit code sent to</string>
+    <string name="verify">Verify</string>
+    <string name="resend">Resend</string>
+    <string name="change_number">Change number</string>
+</resources>

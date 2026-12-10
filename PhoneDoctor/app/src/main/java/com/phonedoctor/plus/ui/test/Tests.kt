@@ -1,0 +1,1407 @@
+package com.phonedoctor.plus.ui.test
+
+import android.Manifest
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.usb.UsbManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.nfc.NfcAdapter
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.telephony.TelephonyManager
+import android.view.KeyEvent
+import android.view.View
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.phonedoctor.plus.core.Blue
+import com.phonedoctor.plus.core.CardBox
+import com.phonedoctor.plus.core.Green
+import com.phonedoctor.plus.core.Red
+import com.phonedoctor.plus.core.Surface1
+import com.phonedoctor.plus.core.Surface2
+import com.phonedoctor.plus.core.TextPrimary
+import com.phonedoctor.plus.core.TextSecondary
+import com.phonedoctor.plus.data.CheckItem
+import com.phonedoctor.plus.data.DeviceInfoReader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.InetAddress
+import java.util.Locale
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.sin
+
+@Composable
+fun TestContent(item: CheckItem, onAutoResult: (Int, String) -> Unit) {
+    when (item.id) {
+        0 -> MultiTouchTest(onAutoResult)
+        1 -> DeadZoneTest(onAutoResult)
+        2 -> DisplayTest(onAutoResult)
+        3 -> AudioAutoTest("Earphones", true, onAutoResult)
+        4 -> AudioAutoTest("Speaker", false, onAutoResult)
+        5 -> CellularTest(onAutoResult)
+        6 -> HeadsetJackTest(onAutoResult)
+        7 -> MotionSensorTest(Sensor.TYPE_ACCELEROMETER, "Tilt the phone in every direction.", onAutoResult)
+        8 -> MotionSensorTest(Sensor.TYPE_GYROSCOPE, "Rotate the phone in your hand.", onAutoResult)
+        9 -> ProximityTest(onAutoResult)
+        10 -> CompassTest(onAutoResult)
+        11 -> StorageTest(onAutoResult)
+        12 -> MemoryTest(onAutoResult)
+        13 -> SpecTest(onAutoResult)
+        14 -> CpuTest(onAutoResult)
+        15 -> CameraLauncher(true, onAutoResult)
+        16 -> CameraLauncher(false, onAutoResult)
+        17 -> VibratorTest(onAutoResult)
+        18 -> FlashTest(onAutoResult)
+        19 -> GpsMapTest(onAutoResult)
+        20 -> CellularTest(onAutoResult)
+        22 -> WifiTest(onAutoResult)
+        24 -> BluetoothTest(onAutoResult)
+        27 -> HomeButtonTest(onAutoResult)
+        29 -> VolumeButtonTest(onAutoResult)
+        30 -> PowerButtonTest(onAutoResult)
+        31 -> AudioAutoTest("Receiver", false, onAutoResult, receiver = true)
+        36, 37 -> LoopbackMicTest(onAutoResult)
+        38 -> UsbTest(onAutoResult)
+        45 -> SensorValueTest(Sensor.TYPE_LIGHT, "Light", onAutoResult)
+        48 -> RootTest(onAutoResult)
+        49 -> NfcTest(onAutoResult)
+        52 -> FingerprintTest(onAutoResult)
+        72 -> KnoxTest(onAutoResult)
+        else -> UnsupportedTest(item)
+    }
+}
+
+@Composable
+private fun TestBody(instruction: String, padded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = if (padded) 20.dp else 0.dp, vertical = if (padded) 12.dp else 0.dp),
+    ) {
+        if (padded) {
+            Text(instruction, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Spacer(Modifier.height(14.dp))
+        }
+        content()
+    }
+}
+
+@Composable
+private fun Status(text: String, color: Color = TextPrimary) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = color, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun UnsupportedTest(item: CheckItem) {
+    TestBody("This test is not available on this Android version.") {
+        Status("${item.title}: not supported", TextSecondary)
+    }
+}
+
+/* ---------------- Touch ---------------- */
+
+@Composable
+private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
+    // Phase 0: 2 random points. Phase 1: 4 random points.
+    var phase by remember { mutableIntStateOf(0) }
+    val cleared = remember { mutableStateMapOf<Int, Boolean>() }
+    var maxPointers by remember { mutableIntStateOf(0) }
+
+    val dots = remember(phase) {
+        val random = Random(phase * 7919L + System.currentTimeMillis() / 3000)
+        val count = if (phase == 0) 2 else 4
+        val list = mutableListOf<Offset>()
+        var guard = 0
+        while (list.size < count && guard++ < 500) {
+            val x = 0.12f + random.nextFloat() * 0.76f
+            val y = 0.12f + random.nextFloat() * 0.76f
+            if (list.none { abs(it.x - x) < 0.2f && abs(it.y - y) < 0.2f }) list += Offset(x, y)
+        }
+        list
+    }
+
+    LaunchedEffect(phase, cleared.size) {
+        if (cleared.size == dots.size) {
+            if (phase == 0) {
+                delay(500)
+                phase = 1
+                cleared.clear()
+            } else {
+                onAutoResult(1, "2-point and 4-point multitouch detected")
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B1220))
+            .pointerInput(phase) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed > maxPointers) maxPointers = pressed
+                        event.changes.filter { it.pressed }.forEach { change ->
+                            val nx = change.position.x / size.width
+                            val ny = change.position.y / size.height
+                            dots.forEachIndexed { index, dot ->
+                                if (abs(nx - dot.x) < 0.12f && abs(ny - dot.y) < 0.12f) cleared[index] = true
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            dots.forEachIndexed { index, dot ->
+                val on = cleared[index] == true
+                drawCircle(
+                    color = if (on) Green.copy(alpha = 0.25f) else Blue.copy(alpha = 0.85f),
+                    radius = (if (on) 12f else 34f) * density,
+                    center = Offset(dot.x * size.width, dot.y * size.height),
+                )
+                drawCircle(
+                    color = if (on) Green else Color.White,
+                    radius = (if (on) 7f else 12f) * density,
+                    center = Offset(dot.x * size.width, dot.y * size.height),
+                )
+            }
+        }
+        Text(
+            if (phase == 0) "Touch both points (2 fingers)" else "Touch all four points (4 fingers)",
+            color = Color.White.copy(alpha = 0.8f),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+        )
+    }
+}
+
+@Composable
+private fun DeadZoneTest(onAutoResult: (Int, String) -> Unit) {
+    val cols = 8
+    val rows = 14
+    val cleared = remember { mutableStateMapOf<Int, Boolean>() }
+
+    LaunchedEffect(cleared.size) {
+        if (cleared.size == cols * rows) onAutoResult(1, "Whole touch panel responded")
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Surface1)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        val c = (offset.x / size.width * cols).toInt().coerceIn(0, cols - 1)
+                        val r = (offset.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                        cleared[r * cols + c] = true
+                    },
+                    onDrag = { change, _ ->
+                        val c = (change.position.x / size.width * cols).toInt().coerceIn(0, cols - 1)
+                        val r = (change.position.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                        cleared[r * cols + c] = true
+                    },
+                )
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cw = size.width / cols
+            val ch = size.height / rows
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val index = r * cols + c
+                if (cleared[index] != true) {
+                    drawRect(
+                        color = Blue.copy(alpha = 0.38f),
+                        topLeft = Offset(c * cw + 2f, r * ch + 2f),
+                        size = androidx.compose.ui.geometry.Size(cw - 4f, ch - 4f),
+                    )
+                }
+            }
+        }
+        Text(
+            "Swipe over every tile",
+            color = Color.White.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+        )
+    }
+}
+
+@Composable
+private fun DisplayTest(onAutoResult: (Int, String) -> Unit) {
+    val colors = listOf(Color.White, Color.Red, Color.Green, Color.Blue, Color.Black)
+    var index by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(index) {
+        if (index > colors.lastIndex) {
+            delay(600)
+            onAutoResult(1, "Full display cycled")
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors[index.coerceAtMost(colors.lastIndex)])
+            .pointerInput(index) {
+                detectTapGestures { index++ }
+            },
+    ) {
+        Text(
+            if (index <= colors.lastIndex) "Tap to change colour • ${index + 1}/${colors.size}"
+            else "All colours shown",
+            color = if (index == 0 || index == 4 || index > colors.lastIndex) Color.Gray else Color.White,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+        )
+    }
+}
+
+/* ---------------- Audio ---------------- */
+
+private fun goertzel(samples: ShortArray, sampleRate: Int, freq: Double): Double {
+    val k = (0.5 + samples.size * freq / sampleRate).toInt()
+    val w = 2.0 * Math.PI * k / samples.size
+    val cosine = Math.cos(w)
+    val coeff = 2.0 * cosine
+    var s0 = 0.0
+    var s1 = 0.0
+    var s2 = 0.0
+    for (s in samples) {
+        s0 = s.toDouble() + coeff * s1 - s2
+        s2 = s1
+        s1 = s0
+    }
+    return Math.sqrt(s1 * s1 + s2 * s2 - coeff * s1 * s2) / samples.size
+}
+
+private data class LoopResult(val ok: Boolean, val detail: String)
+
+private suspend fun playAndListen(
+    context: Context,
+    freqHz: Int = 1000,
+    receiver: Boolean = false,
+    headset: Boolean = false,
+): LoopResult = withContext(Dispatchers.IO) {
+    val sampleRate = 44100
+    val durationMs = 1400
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val oldMode = am.mode
+    val oldSpeaker = am.isSpeakerphoneOn
+    var record: AudioRecord? = null
+    var track: AudioTrack? = null
+    try {
+        am.mode = if (receiver) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
+        am.isSpeakerphoneOn = !receiver && !headset
+
+        val minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return@withContext LoopResult(false, "Microphone permission missing")
+        }
+        val rec = AudioRecord(
+            MediaRecorder.AudioSource.MIC,
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            (minBuf.coerceAtLeast(4096)) * 2,
+        )
+        record = rec
+        rec.startRecording()
+
+        val total = sampleRate * durationMs / 1000
+        val pcm = ShortArray(total)
+        val amplitude = if (headset) 0.9 else 0.85
+        for (i in 0 until total) {
+            val env = when {
+                i < 2000 -> i / 2000.0
+                i > total - 2000 -> (total - i) / 2000.0
+                else -> 1.0
+            }
+            pcm[i] = (sin(2.0 * Math.PI * freqHz * i / sampleRate) * Short.MAX_VALUE * amplitude * env).toInt().toShort()
+        }
+        val at = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(if (receiver) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .build()
+        track = at
+        at.write(pcm, 0, pcm.size)
+        at.play()
+
+        // Capture while playing.
+        val capture = ShortArray(total)
+        var off = 0
+        val started = System.currentTimeMillis()
+        while (off < capture.size && System.currentTimeMillis() - started < durationMs + 800) {
+            val n = rec.read(capture, off, capture.size - off)
+            if (n > 0) off += n
+        }
+
+        if (off < capture.size / 2) {
+            return@withContext LoopResult(false, "Could not record audio ($off samples)")
+        }
+        val chunk = capture.copyOf(off)
+        val energy = goertzel(chunk, sampleRate, freqHz.toDouble())
+        val totalRms = Math.sqrt(chunk.sumOf { it.toDouble() * it } / chunk.size) / Short.MAX_VALUE
+        val detected = energy > 0.004 || (energy > 0.0015 && energy / (totalRms + 1e-6) > 2.0)
+        LoopResult(detected, "tone ${if (detected) "detected" else "not detected"} (energy=%.4f)".format(energy))
+    } catch (e: Exception) {
+        LoopResult(false, e.message ?: "Audio test failed")
+    } finally {
+        runCatching { track?.stop() }
+        runCatching { track?.release() }
+        runCatching { record?.stop() }
+        runCatching { record?.release() }
+        am.mode = oldMode
+        am.isSpeakerphoneOn = oldSpeaker
+    }
+}
+
+@Composable
+private fun AudioAutoTest(
+    title: String,
+    headset: Boolean,
+    onAutoResult: (Int, String) -> Unit,
+    receiver: Boolean = false,
+) {
+    val context = LocalContext.current
+    var running by remember { mutableStateOf(true) }
+    var detail by remember { mutableStateOf("Preparing…") }
+    var result by remember { mutableStateOf<LoopResult?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun start() {
+        running = true
+        detail = "Playing and listening…"
+        scope.launch {
+            val res = playAndListen(context, receiver = receiver, headset = headset)
+            result = res
+            detail = res.detail
+            running = false
+            if (res.ok) onAutoResult(1, res.detail) else onAutoResult(0, res.detail)
+        }
+    }
+
+    LaunchedEffect(Unit) { start() }
+
+    TestBody("$title: plays a tone and listens through the microphone automatically.") {
+        CardBox {
+            Status(detail, if (result?.ok == true) Green else if (result?.ok == false) Red else TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else Button(onClick = ::start, shape = RoundedCornerShape(12.dp)) { Text("Retry") }
+        }
+    }
+}
+
+@Composable
+private fun LoopbackMicTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    var detail by remember { mutableStateOf("Preparing…") }
+    var ok by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        detail = "Playing tone and listening…"
+        val res = playAndListen(context, receiver = false, headset = false)
+        ok = res.ok
+        detail = "Microphone ${if (res.ok) "captured the speaker tone" else "did not capture audio"}"
+        onAutoResult(if (res.ok) 1 else 0, detail)
+    }
+
+    TestBody("Speaker plays a tone while the microphone records it.") {
+        CardBox {
+            Status(detail, if (ok == true) Green else if (ok == false) Red else TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    scope.launch {
+                        detail = "Retrying…"
+                        val res = playAndListen(context)
+                        ok = res.ok
+                        detail = res.detail
+                        onAutoResult(if (res.ok) 1 else 0, detail)
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+            ) { Text("Retry") }
+        }
+    }
+}
+
+@Composable
+private fun HeadsetJackTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    var plugged by remember { mutableStateOf<Boolean?>(null) }
+    var sawPlug by remember { mutableStateOf(false) }
+    var sawUnplug by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_HEADSET_PLUG) {
+                    val state = intent.getIntExtra("state", -1)
+                    plugged = state == 1
+                    if (state == 1) sawPlug = true
+                    if (state == 0) sawUnplug = true
+                }
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_HEADSET_PLUG), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    LaunchedEffect(sawPlug, sawUnplug) {
+        if (sawPlug && sawUnplug) onAutoResult(1, "Plug and unplug detected")
+    }
+
+    TestBody("Insert earphones, then remove them.") {
+        CardBox {
+            Status("Current: " + when (plugged) { true -> "Plugged"; false -> "Unplugged"; null -> "No event yet" })
+            Spacer(Modifier.height(8.dp))
+            Status("Plug detected: $sawPlug", if (sawPlug) Green else TextSecondary)
+            Status("Unplug detected: $sawUnplug", if (sawUnplug) Green else TextSecondary)
+        }
+    }
+}
+
+/* ---------------- Sensors ---------------- */
+
+@Composable
+private fun MotionSensorTest(type: Int, instruction: String, onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { sm.getDefaultSensor(type) }
+    var delta by remember { mutableFloatStateOf(0f) }
+    var values by remember { mutableStateOf(floatArrayOf()) }
+    var missing by remember { mutableStateOf(false) }
+
+    DisposableEffect(sensor) {
+        if (sensor == null) missing = true else {
+            val listener = object : SensorEventListener {
+                var min = Float.MAX_VALUE
+                var max = -Float.MAX_VALUE
+                override fun onSensorChanged(event: SensorEvent) {
+                    values = event.values.copyOf()
+                    event.values.forEach { if (it < min) min = it; if (it > max) max = it }
+                    delta = max - min
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            onDispose { sm.unregisterListener(listener) }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(delta) {
+        if (delta > 0.6f) onAutoResult(1, "Sensor responds (range %.2f)".format(delta))
+    }
+
+    TestBody(if (missing) "This sensor is not available." else instruction) {
+        CardBox {
+            if (missing) Status("Sensor not found", Red) else {
+                Text("Live values", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+                Text(values.joinToString(", ") { String.format(Locale.US, "%.2f", it) }, color = TextPrimary)
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { (delta / 5f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                    color = Blue,
+                    trackColor = Surface2,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProximityTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { sm.getDefaultSensor(Sensor.TYPE_PROXIMITY) }
+    var near by remember { mutableStateOf(false) }
+    var far by remember { mutableStateOf(false) }
+    var value by remember { mutableFloatStateOf(-1f) }
+    var missing by remember { mutableStateOf(false) }
+
+    DisposableEffect(sensor) {
+        if (sensor == null) missing = true else {
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    value = event.values.firstOrNull() ?: -1f
+                    if (value < sensor.maximumRange * 0.5f) near = true else far = true
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+            onDispose { sm.unregisterListener(listener) }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(near, far) {
+        if (near && far) onAutoResult(1, "Near and far states detected")
+    }
+
+    TestBody(if (missing) "No proximity sensor." else "Cover the top of the phone, then move your hand away.") {
+        CardBox {
+            if (missing) Status("Sensor not found", Red) else {
+                Status("Current: ${String.format(Locale.US, "%.1f", value)}")
+                Status("Near: $near  •  Far: $far", if (near && far) Green else TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompassTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
+    var total by remember { mutableFloatStateOf(0f) }
+    var heading by remember { mutableFloatStateOf(0f) }
+    var missing by remember { mutableStateOf(false) }
+
+    DisposableEffect(sensor) {
+        if (sensor == null) missing = true else {
+            val listener = object : SensorEventListener {
+                private var last = Float.NaN
+                override fun onSensorChanged(event: SensorEvent) {
+                    val r = FloatArray(9)
+                    SensorManager.getRotationMatrixFromVector(r, event.values)
+                    val o = FloatArray(3)
+                    SensorManager.getOrientation(r, o)
+                    val deg = ((Math.toDegrees(o[0].toDouble()) + 360) % 360).toFloat()
+                    heading = deg
+                    if (!last.isNaN()) {
+                        var d = abs(deg - last)
+                        if (d > 180) d = 360 - d
+                        total += d
+                    }
+                    last = deg
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            onDispose { sm.unregisterListener(listener) }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(total) {
+        if (total > 300f) onAutoResult(1, "Full rotation detected")
+    }
+
+    TestBody(if (missing) "No compass / rotation sensor." else "Rotate the phone through a full circle.") {
+        CardBox {
+            if (missing) Status("Sensor not found", Red) else {
+                Status("Heading: ${heading.toInt()}°")
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { (total / 360f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                    color = Blue,
+                    trackColor = Surface2,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensorValueTest(type: Int, label: String, onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val sm = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { sm.getDefaultSensor(type) }
+    var value by remember { mutableFloatStateOf(0f) }
+    var has by remember { mutableStateOf(false) }
+    var missing by remember { mutableStateOf(false) }
+
+    DisposableEffect(sensor) {
+        if (sensor == null) missing = true else {
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    value = event.values.firstOrNull() ?: 0f
+                    has = true
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+            onDispose { sm.unregisterListener(listener) }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(has) { if (has) onAutoResult(1, "$label sensor reporting") }
+
+    TestBody("Cover the sensor and move toward light.") {
+        CardBox {
+            if (missing) Status("Sensor not found", Red) else Status("$label: " + String.format(Locale.US, "%.2f", value))
+        }
+    }
+}
+
+/* ---------------- Hardware ---------------- */
+
+@Composable
+private fun StorageTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    var phase by remember { mutableStateOf("Preparing") }
+    var writeAvg by remember { mutableFloatStateOf(0f) }
+    var readAvg by remember { mutableFloatStateOf(0f) }
+    var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val info = remember { DeviceInfoReader.read(context) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            try {
+                val size = 20 * 1024 * 1024
+                val buffer = ByteArray(1024 * 1024)
+                val file = File(context.filesDir, "pd_storage_test.bin")
+                val writes = mutableListOf<Float>()
+                val reads = mutableListOf<Float>()
+                repeat(3) { run ->
+                    phase = "Run ${run + 1}/3: writing"
+                    var t = System.nanoTime()
+                    file.outputStream().use { out ->
+                        var written = 0
+                        while (written < size) { out.write(buffer); written += buffer.size }
+                        out.flush()
+                    }
+                    writes += size / 1024f / 1024f / ((System.nanoTime() - t) / 1e9f)
+                    phase = "Run ${run + 1}/3: reading"
+                    t = System.nanoTime()
+                    var read = 0
+                    file.inputStream().use { input ->
+                        var n: Int
+                        while (input.read(buffer).also { n = it } > 0) read += n
+                    }
+                    reads += read / 1024f / 1024f / ((System.nanoTime() - t) / 1e9f)
+                    System.gc()
+                    Thread.sleep(250)
+                }
+                file.delete()
+                writeAvg = writes.average().toFloat()
+                readAvg = reads.average().toFloat()
+                phase = "Complete"
+                done = true
+            } catch (e: Exception) {
+                error = e.message
+            }
+        }
+    }
+
+    LaunchedEffect(done) {
+        if (done) {
+            val pass = writeAvg >= 10f && readAvg >= 10f
+            onAutoResult(if (pass) 1 else 0, "Write avg %.0f MB/s, read avg %.0f MB/s".format(writeAvg, readAvg))
+        }
+    }
+
+    TestBody("Writes and reads a 20 MB file three times and averages the speed.") {
+        CardBox {
+            Status("Total: %.1f GB".format(info.storageTotalGb), TextSecondary)
+            Status("Free: %.1f GB".format(info.storageFreeGb), TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            Status(phase)
+            Spacer(Modifier.height(10.dp))
+            if (writeAvg > 0) Status("Write avg: %.0f MB/s".format(writeAvg))
+            if (readAvg > 0) Status("Read avg: %.0f MB/s".format(readAvg))
+            error?.let { Text(it, color = Red) }
+        }
+    }
+}
+
+@Composable
+private fun MemoryTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    var available by remember { mutableStateOf(0L) }
+    var total by remember { mutableStateOf(0L) }
+    var speed by remember { mutableFloatStateOf(0f) }
+    var done by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            total = mi.totalMem
+            available = mi.availMem
+            val runs = mutableListOf<Float>()
+            repeat(2) {
+                val src = LongArray(1024 * 1024)
+                val dst = LongArray(1024 * 1024)
+                val start = System.nanoTime()
+                System.arraycopy(src, 0, dst, 0, src.size)
+                val seconds = (System.nanoTime() - start) / 1e9f
+                runs += (src.size * 8L * 2L) / 1024f / 1024f / seconds
+                System.gc()
+            }
+            speed = runs.average().toFloat()
+            done = true
+        }
+    }
+
+    LaunchedEffect(done) { if (done) onAutoResult(1, "Memory throughput %.0f MB/s".format(speed)) }
+
+    TestBody("Measures memory copy throughput.") {
+        CardBox {
+            Status("Total RAM: %.1f GB".format(total / 1e9))
+            Status("Available: %.1f GB".format(available / 1e9), TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            if (speed > 0) Status("Throughput: %.0f MB/s".format(speed))
+        }
+    }
+}
+
+@Composable
+private fun CpuTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val info = remember { DeviceInfoReader.read(context) }
+    var score by remember { mutableIntStateOf(0) }
+    var running by remember { mutableStateOf(true) }
+    var detail by remember { mutableStateOf("Running benchmark…") }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) {
+            val asset = context.assets.open("cpu_bench.jpg")
+            val bitmap = android.graphics.BitmapFactory.decodeStream(asset)
+            asset.close()
+            fun run(threads: Int): Int {
+                val start = System.currentTimeMillis()
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                val per = 48 / threads
+                val list = (0 until threads).map {
+                    Thread {
+                        val out = java.io.ByteArrayOutputStream()
+                        repeat(per) {
+                            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 50, out)
+                            out.reset()
+                        }
+                        out.close()
+                        done.incrementAndGet()
+                    }.apply { start() }
+                }
+                list.forEach { it.join() }
+                val seconds = (System.currentTimeMillis() - start) / 1000.0
+                return if (seconds > 0) (10000.0 / seconds).toInt() else 0
+            }
+            val one = run(1)
+            System.gc()
+            val three = run(3)
+            score = maxOf(one, three)
+            detail = "Score $score (pass ≥ 500)"
+            running = false
+        }
+        onAutoResult(if (score >= 500) 1 else 0, detail)
+    }
+
+    TestBody("Compresses a test image 48 times across 1 and 3 threads.") {
+        CardBox {
+            Status("CPU: ${info.cpuModel.ifBlank { info.hardware }}")
+            Status("Cores: ${info.cpuCores} • Max ${info.cpuMaxMhz} MHz", TextSecondary)
+            Spacer(Modifier.height(12.dp))
+            if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else Status(detail, if (score >= 500) Green else Red)
+        }
+    }
+}
+
+@Composable
+private fun SpecTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val info = remember { DeviceInfoReader.read(context) }
+    LaunchedEffect(Unit) { onAutoResult(1, "Specifications read") }
+
+    TestBody("Detected hardware specifications.") {
+        CardBox {
+            Status("Detected model: ${info.model}")
+            Status("Storage: %.0f GB".format(info.storageTotalGb), TextSecondary)
+            Status("RAM: ${info.totalRamLabel}", TextSecondary)
+            Status("Android: ${info.androidRelease} (API ${info.sdkInt})", TextSecondary)
+            Status("Board: ${info.board}", TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun VibratorTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val vibrator = remember {
+        if (Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (vibrator.hasVibrator()) {
+            if (Build.VERSION.SDK_INT >= 26) {
+                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 600), -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(longArrayOf(0, 400, 200, 400, 200, 600), -1)
+            }
+            delay(1800)
+            onAutoResult(1, "Vibration pattern played")
+        } else onAutoResult(0, "No vibrator")
+    }
+
+    TestBody("The phone vibrates automatically.") {
+        CardBox { Status(if (vibrator.hasVibrator()) "Vibrating…" else "No vibrator", if (vibrator.hasVibrator()) Green else Red) }
+    }
+}
+
+@Composable
+private fun FlashTest(onAutoResult: (Int, String) -> Unit) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val detail = result.data?.getStringExtra(FlashTestActivity.EXTRA_DETAIL).orEmpty()
+        when (result.resultCode) {
+            Activity.RESULT_OK -> onAutoResult(1, detail.ifBlank { "Flash works" })
+            Activity.RESULT_CANCELED -> onAutoResult(0, detail.ifBlank { "Flash not detected" })
+        }
+    }
+    val context = LocalContext.current
+
+    TestBody("Captures one photo with the flash and one without, then compares brightness.") {
+        CardBox {
+            Status("Flash on / off comparison")
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = { launcher.launch(Intent(context, FlashTestActivity::class.java)) }, shape = RoundedCornerShape(12.dp)) {
+                Text("Start flash test")
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolumeButtonTest(onAutoResult: (Int, String) -> Unit) {
+    val view = LocalView.current
+    var up by remember { mutableStateOf(false) }
+    var down by remember { mutableStateOf(false) }
+
+    DisposableEffect(view) {
+        view.isFocusableInTouchMode = true
+        view.requestFocus()
+        val listener = View.OnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_VOLUME_UP -> { up = true; true }
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> { down = true; true }
+                    else -> false
+                }
+            } else false
+        }
+        view.setOnKeyListener(listener)
+        onDispose { view.setOnKeyListener(null) }
+    }
+
+    LaunchedEffect(up, down) { if (up && down) onAutoResult(1, "Both volume keys detected") }
+
+    TestBody("Press both volume buttons.") {
+        CardBox {
+            Status("Volume up: ${if (up) "detected" else "waiting"}", if (up) Green else TextSecondary)
+            Status("Volume down: ${if (down) "detected" else "waiting"}", if (down) Green else TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun HomeButtonTest(onAutoResult: (Int, String) -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var triggered by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && !triggered) {
+                triggered = true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(triggered) {
+        if (triggered) onAutoResult(1, "Home press detected")
+    }
+
+    TestBody("Press the Home button (or swipe up to home) now.") {
+        CardBox {
+            Status("Waiting for Home…", if (triggered) Green else TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            Text("The test passes as soon as the app goes to the background.", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun PowerButtonTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    var off by remember { mutableStateOf(false) }
+    var on by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> off = true
+                    Intent.ACTION_SCREEN_ON -> on = true
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    LaunchedEffect(off, on) {
+        if (off && on) onAutoResult(1, "Power key off/on detected")
+    }
+
+    TestBody("Press the power button once to turn the screen off, then again to turn it on.") {
+        CardBox {
+            Status("Screen off detected: $off", if (off) Green else TextSecondary)
+            Status("Screen on detected: $on", if (on) Green else TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun GpsMapTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val lm = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
+    var lat by remember { mutableFloatStateOf(0f) }
+    var lon by remember { mutableFloatStateOf(0f) }
+    var acc by remember { mutableFloatStateOf(0f) }
+    var has by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    DisposableEffect(granted) {
+        if (!granted) error = "Location permission not granted" else {
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    lat = location.latitude.toFloat()
+                    lon = location.longitude.toFloat()
+                    acc = location.accuracy
+                    has = true
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
+            }
+            runCatching {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, listener)
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, listener)
+            }.onFailure { error = it.message }
+            onDispose { runCatching { lm.removeUpdates(listener) } }
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(has) { if (has) onAutoResult(2, "Location found — confirm on map") }
+
+    TestBody("Find your location and confirm it looks correct.", padded = true) {
+        CardBox {
+            if (!has) {
+                Status("Locating…", TextSecondary)
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF12233A)),
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val grid = 40.dp.toPx()
+                        var x = 0f
+                        while (x < size.width) {
+                            drawLine(Color(0x22FFFFFF), Offset(x, 0f), Offset(x, size.height), 1f)
+                            x += grid
+                        }
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(Color(0x22FFFFFF), Offset(0f, y), Offset(size.width, y), 1f)
+                            y += grid
+                        }
+                        drawLine(Color(0x44FFB020), Offset(0f, size.height * 0.62f), Offset(size.width, size.height * 0.25f), 22f)
+                        drawCircle(Blue.copy(alpha = 0.18f), radius = 70.dp.toPx(), center = Offset(size.width / 2, size.height / 2))
+                        drawCircle(Blue, radius = 10.dp.toPx(), center = Offset(size.width / 2, size.height / 2))
+                        drawCircle(Color.White, radius = 4.dp.toPx(), center = Offset(size.width / 2, size.height / 2))
+                    }
+                    Text(
+                        "Lat %.5f\nLon %.5f\nAccuracy %.0f m".format(lat, lon, acc),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { onAutoResult(1, "Location confirmed") },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color(0xFF04231A)),
+                ) { Text("Location looks correct") }
+            }
+            error?.let { Text(it, color = Red) }
+        }
+    }
+}
+
+@Composable
+private fun WifiTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val info = remember { DeviceInfoReader.read(context) }
+    var reachable by remember { mutableStateOf<Boolean?>(null) }
+    var checking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (info.networkType == "Wi-Fi") {
+            checking = true
+            reachable = withContext(Dispatchers.IO) {
+                runCatching { InetAddress.getByName("1.1.1.1").isReachable(3000) }.getOrDefault(false)
+            }
+            checking = false
+            if (reachable == true) onAutoResult(1, "Internet reachable over Wi-Fi")
+        } else {
+            onAutoResult(0, "Not connected to Wi-Fi")
+        }
+    }
+
+    TestBody("Connect to a Wi-Fi network with internet.") {
+        CardBox {
+            Status("Wi-Fi: ${if (info.wifiEnabled) "On" else "Off"}", if (info.wifiEnabled) Green else Red)
+            Status("Network: ${info.wifiSsid ?: "—"}")
+            Status("IP: ${info.ipAddress ?: "—"}")
+            Spacer(Modifier.height(8.dp))
+            Status(
+                when {
+                    checking -> "Checking internet…"
+                    reachable == true -> "Internet reachable"
+                    reachable == false -> "No internet"
+                    else -> "Not on Wi-Fi"
+                },
+                if (reachable == true) Green else TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CellularTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val tm = remember { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }
+    val cm = remember { context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    val info = remember { DeviceInfoReader.read(context) }
+    var detail by remember { mutableStateOf("Checking mobile data…") }
+    var result by remember { mutableStateOf<Int?>(null) }
+
+    fun check() {
+        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val cellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        detail = when {
+            wifi -> "Turn Wi-Fi OFF to test mobile data"
+            !cellular -> "Mobile data is off"
+            else -> {
+                val ip = info.ipAddress
+                val ok = !ip.isNullOrBlank()
+                if (ok) {
+                    result = 1
+                    "Mobile data connected • IP $ip"
+                } else {
+                    result = 0
+                    "No IP address on mobile data"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        check()
+        result?.let { onAutoResult(it, detail) }
+    }
+
+    TestBody("Turn off Wi-Fi so the phone uses mobile data.") {
+        CardBox {
+            Status("Operator: ${runCatching { tm?.networkOperatorName }.getOrNull() ?: "—"}")
+            Status("SIM: ${runCatching { tm?.simOperatorName }.getOrNull() ?: "—"}", TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            Status(detail, if (result == 1) Green else TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = ::check, shape = RoundedCornerShape(12.dp)) { Text("Recheck") }
+        }
+    }
+}
+
+@Composable
+private fun BluetoothTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val adapter = remember { android.bluetooth.BluetoothAdapter.getDefaultAdapter() }
+    var enabled by remember { mutableStateOf(adapter?.isEnabled == true) }
+    var count by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        runCatching { count = adapter?.bondedDevices?.size ?: 0 }
+        if (enabled) onAutoResult(1, "Bluetooth is enabled")
+    }
+
+    TestBody("Turn Bluetooth on and pair a device.") {
+        CardBox {
+            Status("Adapter: ${if (adapter == null) "Not available" else "Available"}", if (adapter != null) Green else Red)
+            Status("Enabled: $enabled", if (enabled) Green else TextSecondary)
+            Status("Paired devices: $count", TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = { runCatching { enabled = adapter?.isEnabled == true } }, shape = RoundedCornerShape(12.dp)) { Text("Refresh") }
+        }
+    }
+}
+
+@Composable
+private fun UsbTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val usb = remember { context.getSystemService(Context.USB_SERVICE) as? UsbManager }
+    var connected by remember { mutableStateOf(usb?.deviceList?.isNotEmpty() == true) }
+
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) connected = true
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    LaunchedEffect(connected) { if (connected) onAutoResult(1, "USB connection detected") }
+
+    TestBody("Plug in a USB cable / accessory.") {
+        CardBox { Status(if (connected) "USB connected" else "No USB device", if (connected) Green else TextSecondary) }
+    }
+}
+
+@Composable
+private fun RootTest(onAutoResult: (Int, String) -> Unit) {
+    val rooted = remember {
+        val paths = listOf(
+            "/system/app/Superuser.apk", "/sbin/su", "/system/bin/su", "/system/xbin/su",
+            "/data/local/xbin/su", "/data/local/bin/su", "/system/sd/xbin/su",
+            "/system/bin/failsafe/su", "/data/local/su", "/su/bin/su",
+        )
+        paths.any { File(it).exists() } || Build.TAGS?.contains("test-keys") == true
+    }
+
+    LaunchedEffect(Unit) {
+        if (rooted) onAutoResult(0, "Device appears rooted") else onAutoResult(1, "No root detected")
+    }
+
+    TestBody("Checks for root binaries and test-keys.") {
+        CardBox {
+            Status(if (rooted) "Root detected" else "Not rooted", if (rooted) Red else Green)
+            Status("Build tags: ${Build.TAGS}", TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun NfcTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val adapter = remember { NfcAdapter.getDefaultAdapter(context) }
+    var enabled by remember { mutableStateOf(adapter?.isEnabled == true) }
+    LaunchedEffect(enabled) { if (enabled) onAutoResult(1, "NFC is enabled") }
+
+    TestBody("Enable NFC and tap a tag.") {
+        CardBox {
+            Status("NFC: ${if (adapter == null) "Not available" else if (enabled) "Enabled" else "Disabled"}", if (enabled) Green else TextSecondary)
+            if (adapter != null) {
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = { runCatching { enabled = adapter.isEnabled } }, shape = RoundedCornerShape(12.dp)) { Text("Refresh") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FingerprintTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    var message by remember { mutableStateOf("Tap below and place your finger on the sensor.") }
+    var launched by remember { mutableStateOf(false) }
+
+    fun prompt() {
+        val activity = context as? FragmentActivity ?: return
+        val biometric = BiometricPrompt(
+            activity,
+            ContextCompat.getMainExecutor(activity),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    message = "Fingerprint matched"
+                    onAutoResult(1, "Fingerprint authentication succeeded")
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { message = errString.toString() }
+                override fun onAuthenticationFailed() { message = "Not recognised, try again" }
+            },
+        )
+        biometric.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Fingerprint test")
+                .setSubtitle("Touch the sensor")
+                .setNegativeButtonText("Cancel")
+                .build(),
+        )
+    }
+
+    TestBody("Verify the fingerprint sensor.") {
+        CardBox {
+            Status(message)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { launched = true; prompt() }, shape = RoundedCornerShape(12.dp)) {
+                Text(if (launched) "Try again" else "Scan fingerprint")
+            }
+        }
+    }
+}
+
+@Composable
+private fun KnoxTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
+    val samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    val knox = remember { runCatching { context.packageManager.hasSystemFeature("com.sec.feature.knox") }.getOrDefault(false) }
+    LaunchedEffect(Unit) {
+        if (!samsung) onAutoResult(2, "Knox is Samsung-only")
+        else if (knox) onAutoResult(1, "Knox supported")
+        else onAutoResult(1, "Samsung device (Knox status unknown)")
+    }
+
+    TestBody("Knox is only available on Samsung devices.") {
+        CardBox {
+            Status("Manufacturer: ${Build.MANUFACTURER}")
+            Status("Knox: ${if (knox) "Available" else if (samsung) "Not reported" else "Not applicable"}")
+        }
+    }
+}
+
+@Composable
+private fun CameraLauncher(front: Boolean, onAutoResult: (Int, String) -> Unit) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val detail = result.data?.getStringExtra(CameraTestActivity.EXTRA_DETAIL).orEmpty()
+        when (result.resultCode) {
+            Activity.RESULT_OK -> onAutoResult(1, detail.ifBlank { "Photo captured" })
+            Activity.RESULT_CANCELED -> if (detail.isNotBlank()) onAutoResult(0, detail)
+        }
+    }
+    val context = LocalContext.current
+
+    TestBody(if (front) "Front camera opens and captures automatically." else "Rear camera opens and captures automatically.") {
+        CardBox {
+            Button(
+                onClick = {
+                    launcher.launch(
+                        Intent(context, CameraTestActivity::class.java)
+                            .putExtra(CameraTestActivity.EXTRA_FRONT, front),
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+            ) { Text("Open ${if (front) "front" else "rear"} camera") }
+        }
+    }
+}
