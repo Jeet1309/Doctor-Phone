@@ -34,3 +34,5 @@ Issue,Verification
 33. Camera test crashes app to phone home screen,
 34. Front/back camera crash after single test,
 35. Touch screen swipes not registering on emulator (last test run),
+36. Accelerometer dots too small / hard to see; sensitivity wrong,
+37. Connector test checks charging state instead of USB attach/detach,

@@ -717,11 +717,13 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
     LaunchedEffect(Unit) {
         if (missing) { onAutoResult(0, "No accelerometer"); return@LaunchedEffect }
         while (!done) {
-            val dx = (-tilt[0] / 9.8f).coerceIn(-1f, 1f) * 0.02f
-            val dy = (tilt[1] / 9.8f).coerceIn(-1f, 1f) * 0.02f
-            ball = Offset((ball.x + dx).coerceIn(0.05f, 0.95f), (ball.y + dy).coerceIn(0.05f, 0.95f))
+            val ax = if (abs(tilt[0]) < 0.6f) 0f else tilt[0]
+            val ay = if (abs(tilt[1]) < 0.6f) 0f else tilt[1]
+            val dx = (-ax / 9.8f).coerceIn(-1f, 1f) * 0.016f
+            val dy = (ay / 9.8f).coerceIn(-1f, 1f) * 0.016f
+            ball = Offset((ball.x + dx).coerceIn(0.06f, 0.94f), (ball.y + dy).coerceIn(0.06f, 0.94f))
             targets.forEachIndexed { i, t ->
-                if (!hit[i] && (ball - t).getDistance() < 0.09f) hit[i] = true
+                if (!hit[i] && (ball - t).getDistance() < 0.13f) hit[i] = true
             }
             if (hit.all { it }) { done = true; onAutoResult(1, "Ball reached all 4 targets - accelerometer works") }
             delay(16)
@@ -734,12 +736,12 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
                 Canvas(Modifier.fillMaxWidth().height(320.dp)) {
                     targets.forEachIndexed { i, t ->
                         drawCircle(
-                            if (hit[i]) Green.copy(alpha = 0.5f) else Color(0xFFB8D4E8),
-                            radius = 22f,
+                            if (hit[i]) Green.copy(alpha = 0.55f) else Color(0xFFB8D4E8),
+                            radius = 34f,
                             center = Offset(t.x * size.width, t.y * size.height),
                         )
                     }
-                    drawCircle(Blue, radius = 20f, center = Offset(ball.x * size.width, ball.y * size.height))
+                    drawCircle(Blue, radius = 34f, center = Offset(ball.x * size.width, ball.y * size.height))
                 }
                 Status("${hit.count { it }}/4 targets reached", if (hit.all { it }) Green else TextSecondary)
             }
@@ -1578,23 +1580,47 @@ private fun BluetoothTest(onAutoResult: (Int, String) -> Unit) {
 @Composable
 private fun UsbTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
-    val usb = remember { context.getSystemService(Context.USB_SERVICE) as? UsbManager }
-    var connected by remember { mutableStateOf(usb?.deviceList?.isNotEmpty() == true) }
+    var plugged by remember { mutableStateOf(false) }
+    var unpluggedSeen by remember { mutableStateOf(false) }
+    var pluggedSeen by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        val receiver = object : BroadcastReceiver() {
+        val rec = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) connected = true
+                when (intent?.action) {
+                    Intent.ACTION_POWER_CONNECTED -> { plugged = true; pluggedSeen = true }
+                    Intent.ACTION_POWER_DISCONNECTED -> { plugged = false; unpluggedSeen = true }
+                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> { plugged = true; pluggedSeen = true }
+                    UsbManager.ACTION_USB_DEVICE_DETACHED -> { plugged = false; unpluggedSeen = true }
+                }
             }
         }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(context, rec, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val usb = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        plugged = usb?.deviceList?.isNotEmpty() == true ||
+            android.os.BatteryManager::class.java.let { true } &&
+            (context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
+                .isCharging
+        onDispose { runCatching { context.unregisterReceiver(rec) } }
     }
 
-    LaunchedEffect(connected) { if (connected) onAutoResult(1, "USB connection detected") }
+    LaunchedEffect(pluggedSeen, unpluggedSeen) {
+        if (pluggedSeen && unpluggedSeen) onAutoResult(1, "Plug and unplug detected on the connector")
+    }
 
-    TestBody("Plug in a USB cable / accessory.") {
-        CardBox { Status(if (connected) "USB connected" else "No USB device", if (connected) Green else TextSecondary) }
+    TestBody("Plug in the USB cable (connector), then unplug it. Both actions are required.") {
+        CardBox {
+            Status("Current: ${if (plugged) "Connected" else "Disconnected"}", if (plugged) Green else TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            Status("Plug detected: $pluggedSeen", if (pluggedSeen) Green else TextSecondary)
+            Status("Unplug detected: $unpluggedSeen", if (unpluggedSeen) Green else TextSecondary)
+        }
     }
 }
 
