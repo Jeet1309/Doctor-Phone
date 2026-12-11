@@ -27,6 +27,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.nfc.NfcAdapter
 import android.os.Build
+import android.provider.Settings
+import android.os.Looper
+import android.os.Handler
+import android.database.ContentObserver
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -1229,9 +1233,12 @@ private suspend fun recordRms(context: Context, ms: Int): Double = withContext(D
 
 @Composable
 private fun VolumeButtonTest(onAutoResult: (Int, String) -> Unit) {
+    val context = LocalContext.current
     val view = LocalView.current
     var up by remember { mutableStateOf(false) }
     var down by remember { mutableStateOf(false) }
+    var lastVol by remember { mutableIntStateOf(-1) }
+    var stream by remember { mutableIntStateOf(-1) }
 
     DisposableEffect(view) {
         view.isFocusableInTouchMode = true
@@ -1249,12 +1256,38 @@ private fun VolumeButtonTest(onAutoResult: (Int, String) -> Unit) {
         onDispose { view.setOnKeyListener(null) }
     }
 
+    // Fallback: watch the actual volume stream, catches devices where the
+    // activity never receives the hardware key event.
+    DisposableEffect(Unit) {
+        fun current(): Int = runCatching {
+            (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
+                .getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        }.getOrDefault(-1)
+        lastVol = current(); stream = lastVol
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                val v = current()
+                stream = v
+                if (lastVol >= 0 && v != lastVol) {
+                    if (v > lastVol) up = true else down = true
+                }
+                lastVol = v
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            Settings.System.getUriFor("volume_music"), false, observer,
+        )
+        onDispose { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
+    }
+
     LaunchedEffect(up, down) { if (up && down) onAutoResult(1, "Both volume keys detected") }
 
-    TestBody("Press both volume buttons.") {
+    TestBody("Press Volume Up, then Volume Down. Both must be detected.") {
         CardBox {
             Status("Volume up: ${if (up) "detected" else "waiting"}", if (up) Green else TextSecondary)
             Status("Volume down: ${if (down) "detected" else "waiting"}", if (down) Green else TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            Status("Volume level: $stream", TextSecondary)
         }
     }
 }

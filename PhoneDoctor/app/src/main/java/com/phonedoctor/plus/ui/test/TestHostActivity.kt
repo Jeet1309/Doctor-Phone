@@ -77,6 +77,14 @@ class TestHostActivity : FragmentActivity() {
     var onHomeDetected: (() -> Unit)? = null
     var onVolumeDetected: ((Boolean, Boolean) -> Unit)? = null
 
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> if (onVolumeDetected != null) { onVolumeDetected?.invoke(true, false); return true }
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> if (onVolumeDetected != null) { onVolumeDetected?.invoke(false, true); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
