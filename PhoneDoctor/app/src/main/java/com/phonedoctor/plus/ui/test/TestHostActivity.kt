@@ -119,11 +119,7 @@ class TestHostActivity : FragmentActivity() {
         val item = Checks.byId(id)
         val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
 
-        val fullscreen = title.lowercase().let { t ->
-            t.contains("touch") || t.contains("display") || t.contains("multitouch") ||
-                t.contains("dead zone") || t.contains("dead pixel") || t.contains("camera") ||
-                t.contains("flash") || t.contains("gps") || t.contains("location")
-        }
+        val fullscreen = fullscreenFor(title)
         if (fullscreen) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -187,9 +183,11 @@ private fun TestScreen(
         onDispose { host?.onHomeDetected = null; host?.onVolumeDetected = null }
     }
     LaunchedEffect(bigResult) {
-        if (bigResult != null) {
-            kotlinx.coroutines.delay(1400)
-            val r = bigResult ?: 2
+        val r = bigResult ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(if (auto) 2000 else 2600)
+        if (auto) {
+            onResult(r, bigDetail)
+        } else {
             CheckupStore.set(context, item.id, r, bigDetail)
             onClose()
         }
@@ -243,16 +241,9 @@ private fun TestScreen(
     }
 
     LaunchedEffect(autoResult) {
-        val r = autoResult
-        if (r == null) return@LaunchedEffect
-        if (auto) {
-            if (title.lowercase().contains("volume")) return@LaunchedEffect
-            kotlinx.coroutines.delay(900)
-            onResult(r, autoDetail)
-        } else {
-            bigDetail = autoDetail
-            bigResult = r
-        }
+        val r = autoResult ?: return@LaunchedEffect
+        bigDetail = autoDetail
+        bigResult = r
     }
 
     LaunchedEffect(Unit) {
@@ -404,5 +395,6 @@ private fun fullscreenFor(title: String): Boolean {
     val t = title.lowercase()
     return t.contains("touch") || t.contains("display") || t.contains("multitouch") ||
         t.contains("dead zone") || t.contains("dead pixel") || t.contains("camera") ||
-        t.contains("flash") || t.contains("gps") || t.contains("location")
+        t.contains("flash") || t.contains("gps") || t.contains("location") ||
+        t.contains("accelerometer") || t.contains("gyroscope")
 }

@@ -721,34 +721,45 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
     LaunchedEffect(Unit) {
         if (missing) { onAutoResult(0, "No accelerometer"); return@LaunchedEffect }
         while (!done) {
-            val ax = if (abs(tilt[0]) < 0.6f) 0f else tilt[0]
-            val ay = if (abs(tilt[1]) < 0.6f) 0f else tilt[1]
-            val dx = (-ax / 9.8f).coerceIn(-1f, 1f) * 0.016f
-            val dy = (ay / 9.8f).coerceIn(-1f, 1f) * 0.016f
-            ball = Offset((ball.x + dx).coerceIn(0.06f, 0.94f), (ball.y + dy).coerceIn(0.06f, 0.94f))
-            targets.forEachIndexed { i, t ->
-                if (!hit[i] && (ball - t).getDistance() < 0.13f) hit[i] = true
+            val ax = if (abs(tilt[0]) < 0.4f) 0f else tilt[0]
+            val ay = if (abs(tilt[1]) < 0.4f) 0f else tilt[1]
+            val dx = (-ax / 9.8f).coerceIn(-1f, 1f) * 0.022f
+            val dy = (ay / 9.8f).coerceIn(-1f, 1f) * 0.022f
+            ball = Offset((ball.x + dx).coerceIn(0.07f, 0.93f), (ball.y + dy).coerceIn(0.07f, 0.93f))
+            targets.forEachIndexed { i, target ->
+                if (!hit[i] && (ball - target).getDistance() < 0.2f) hit[i] = true
             }
             if (hit.all { it }) { done = true; onAutoResult(1, "Ball reached all 4 targets - accelerometer works") }
             delay(16)
         }
     }
 
-    TestBody("Tilt the phone to roll the blue ball onto every dot. Reach all 4 dots to pass.") {
-        CardBox {
-            if (missing) Status("Sensor not found", Red) else {
-                Canvas(Modifier.fillMaxWidth().height(320.dp)) {
-                    targets.forEachIndexed { i, t ->
-                        drawCircle(
-                            if (hit[i]) Green.copy(alpha = 0.55f) else Color(0xFFB8D4E8),
-                            radius = 34f,
-                            center = Offset(t.x * size.width, t.y * size.height),
-                        )
-                    }
-                    drawCircle(Blue, radius = 34f, center = Offset(ball.x * size.width, ball.y * size.height))
+    Box(Modifier.fillMaxSize().background(Color(0xFFF4F6F8))) {
+        if (missing) {
+            Text("Accelerometer not found", color = Red, modifier = Modifier.align(Alignment.Center))
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                targets.forEachIndexed { i, target ->
+                    drawCircle(
+                        if (hit[i]) Green.copy(alpha = 0.55f) else Color(0xFFB8D4E8),
+                        radius = 102f,
+                        center = Offset(target.x * size.width, target.y * size.height),
+                    )
                 }
-                Status("${hit.count { it }}/4 targets reached", if (hit.all { it }) Green else TextSecondary)
+                drawCircle(Blue, radius = 102f, center = Offset(ball.x * size.width, ball.y * size.height))
             }
+            Text(
+                "Tilt the phone to roll the ball onto every dot",
+                color = Color(0xFF446D8C),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp),
+            )
+            Text(
+                "${hit.count { it }}/4",
+                color = Color(0xFF4F829F),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            )
         }
     }
 }
@@ -1634,12 +1645,14 @@ private fun UsbTest(onAutoResult: (Int, String) -> Unit) {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
-        ContextCompat.registerReceiver(context, rec, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(context, rec, filter, ContextCompat.RECEIVER_EXPORTED)
         val usb = context.getSystemService(Context.USB_SERVICE) as? UsbManager
-        plugged = usb?.deviceList?.isNotEmpty() == true ||
-            android.os.BatteryManager::class.java.let { true } &&
-            (context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
-                .isCharging
+        val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        plugged = charging || usb?.deviceList?.isNotEmpty() == true
+        pluggedSeen = plugged
         onDispose { runCatching { context.unregisterReceiver(rec) } }
     }
 

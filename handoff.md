@@ -1,0 +1,89 @@
+# Handoff — Phone Doctor Plus replica
+
+## What this is
+A native Android (Kotlin + Jetpack Compose) clone of the original **Phone Doctor Plus 2.0.58** checkup app,
+built by reverse-engineering the original APK (decrypted DEX via Frida, analysed with jadx). It reproduces
+the hardware test suite and (as far as practical) the original UI/UX.
+
+Out of scope for this workstream: the OTP login server and the live resale-price feature (both exist in the
+repo but are separate concerns; the checkup replica does not depend on them beyond a demo login).
+
+## Repository layout
+```
+PhoneDoctor/
+  app/src/main/java/com/phonedoctor/plus/
+    MainActivity.kt                 onboarding / login / tab shell
+    core/Theme.kt                   light theme + colours (original palette)
+    data/Checks.kt                  35 check definitions + groups
+    data/CheckupStore.kt            persisted results (SharedPreferences pd_checkups.xml)
+    ui/checkup/CheckupScreen.kt     list, run-all sequence, report entry, 10s touch timer glue
+    ui/test/TestHostActivity.kt     single test host: immersive scope, key handling, result overlay
+    ui/test/Tests.kt                all in-process test implementations
+    ui/test/CameraTestActivity.kt   Camera1 preview + capture + photo confirm + flash on/off compare
+    ui/test/MapTestActivity.kt      fullscreen osmdroid map, pin, Signal/Speed/Altitude, ✕/✓
+    ui/test/FlashTestActivity.kt    legacy flash activity (unused; camera activity handles flash)
+  app/src/main/assets/              cashify_slugs.json (price), cpu_bench.jpg (CPU benchmark)
+  app/src/main/res/drawable-nodpi/  ~499 drawables extracted from the original APK
+server/                             OTP + user DB (Node 24, node:sqlite) — not part of checkup work
+issues_checklist.csv                two-column issue/verification checklist for the owner
+```
+
+## Build / run
+```powershell
+$env:JAVA_HOME="C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
+& "C:\Users\jeetg\.gradle\wrapper\dists\gradle-9.4.1-bin\56ikwqv17gxd4lrtrdwx0msdb\gradle-9.4.1\bin\gradle.bat" `
+  -p "D:\doctor phone\PhoneDoctor" :app:assembleDebug --console=plain --no-daemon
+```
+Output: `PhoneDoctor\app\build\outputs\apk\debug\app-debug.apk`
+Test APK copied to `D:\doctor phone\PhoneDoctor-test.apk` (+ Desktop).
+
+Emulator notes: AVD `WellnessPixel` (Pixel 7, x86_64, API 36) works only with `-gpu host`.
+ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\opencode\adb-run.ps1 -ArgsLine "..." -TimeoutMs N`.
+
+## Test behaviour (current)
+- **Auto-run**: Checkup → "Run all tests". Sequential; failures never stop the run; unresponsive
+  tests are marked Skipped. Timeouts per type: Volume/NFC 12 s, Wi-Fi 20 s, Touch/Display 22 s,
+  Camera/Flash 35 s, GPS 45 s, CPU/Memory/Storage 90 s, Audio 35 s, others 30 s.
+- **Result display**: PASS/FAIL overlay is shown on the page (green/red, 2 s auto-run, 2.6 s single test),
+  then the next test / report opens.
+- **Immersive** only for: Touch, Display, Multitouch, Dead zone, Dead pixel, Camera, Flash, GPS/Location,
+  Accelerometer, Gyroscope. All other tests keep system bars and insets.
+- **Volume**: detected via `dispatchKeyEvent` + `onKeyDown` + AudioManager/Settings volume-stream observer.
+- **Home**: `onUserLeaveHint`. **Power**: screen off/on receiver.
+- **Touch screen**: 10 s countdown (small bottom-corner), interpolated swipe clearing, auto-pass only if
+  all tiles cleared after 10 s; small FAIL chip bottom-left.
+- **Multitouch**: 2 points, then 4; pass requires 4 simultaneous pointers.
+- **Audio** (speaker/receiver/earphone/mic): 4 rows — 300 / 2000 / 8000 / 12000 Hz with live ✓/✗;
+  pass when ≥3 detected (matching the original, where 12 kHz often fails).
+- **Vibrator**: flat hard-surface instruction, pattern + microphone RMS check, ✓/✗.
+- **Camera**: Camera1 preview → autofocus → capture → photo shown with NO / "Yes, looks good".
+- **Flash**: one shot with flash, one without, focus-aware (autofocus + settle), centre-crop brightness.
+- **Connector**: requires plug AND unplug of USB/charger (`ACTION_POWER_*` + USB attach/detach,
+  receiver registered `RECEIVER_EXPORTED`; initial sticky charge state counts as plugged).
+- **GPS**: fullscreen map with pin, Signal/Speed/Altitude strip, red ✕ / green ✓; rejection or timeout
+  is stored as **Skipped**.
+- **Accelerometer**: fullscreen ball game, 4 large targets, tilt-controlled ball, 20 % hit radius,
+  dead-zone 0.4 m/s².
+- **Gyroscope**: rotating-phone graphic, requires 720° accumulated rotation.
+- **Compass / proximity / light**: dial graphic; light requires a real >15 lux change.
+- **Bluetooth**: 8 s discovery scan; passes only with found or paired devices.
+- **Fingerprint**: any finger that reaches the sensor counts as a pass (`onAuthenticationFailed`).
+- **Call function**: SIM-ready + network-in-service check (no longer a duplicate of Cellular).
+- **CPU/Memory/Storage**: original algorithms (JPEG 48×, arraycopy MB/s, 20 MB RW) with 3-run storage average.
+
+## Known gaps / verification
+- Emulator has no back camera/flash/audio loopback/BT devices and was offline during the last passes;
+  camera, flash, audio, vibrator, BT, connector must be confirmed on a physical phone.
+- Last emulator run: touch swipes/taps did not register (suspected emulator input quirk after immersive
+  changes) — tracked as item 35 in `issues_checklist.csv`.
+- Not yet visually 1:1 with the original: General/Professional tabs, 5-icon Testing bar, circular play
+  button + % ring + Finish pill, report "EXAMINED" grid.
+- `issues_checklist.csv` (repo root) is the owner's verification sheet: put `1` if correct, `0` if still
+  broken, anything else = not verified.
+
+## Useful references
+- Original APK: `D:\doctor phone\Phone+Doctor+Plus_2.0.58_APKPure.apk`
+- Decompiled sources: `D:\doctor phone\OriginalDecompiled`
+- Screen recordings analysed: `D:\doctor phone\videos\video1.mp4`, `video2.mp4`
+- Reference frame sheets: `%TEMP%\opencode\frames\`
+- GitHub: https://github.com/Jeet1309/Doctor-Phone.git
