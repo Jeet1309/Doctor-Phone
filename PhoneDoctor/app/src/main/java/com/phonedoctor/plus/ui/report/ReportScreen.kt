@@ -45,6 +45,7 @@ import com.phonedoctor.plus.data.CheckGroup
 import com.phonedoctor.plus.data.CheckupStore
 import com.phonedoctor.plus.data.Checks
 import com.phonedoctor.plus.data.DeviceInfoReader
+import com.phonedoctor.plus.data.PhysicalAssessmentStore
 import com.phonedoctor.plus.ui.AppBottomBar
 import com.phonedoctor.plus.ui.ScoreRing
 import com.phonedoctor.plus.ui.Tab
@@ -66,6 +67,7 @@ fun ReportScreen(
     val passed = CheckupStore.passedCount()
     val failed = CheckupStore.failedCount()
     val skipped = CheckupStore.skippedCount()
+    val physical = PhysicalAssessmentStore.read(context)
     val date = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US).format(Date())
 
     Scaffold(
@@ -141,6 +143,53 @@ fun ReportScreen(
                     CountTile("Passed", passed, Green, Modifier.weight(1f))
                     CountTile("Failed", failed, com.phonedoctor.plus.core.Red, Modifier.weight(1f))
                     CountTile("Skipped", skipped, com.phonedoctor.plus.core.Amber, Modifier.weight(1f))
+                }
+            }
+
+            item {
+                CardBox {
+                    Text("Physical condition", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    if (physical == null) {
+                        Text("Not completed", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    } else {
+                        Text(
+                            "IMEI •••••••••••${physical.imeiLastFour} · checksum ${if (physical.imeiChecksumValid) "valid" else "invalid"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (physical.imeiChecksumValid) Green else com.phonedoctor.plus.core.Red,
+                        )
+                        if (physical.lookupModel.isNotBlank() || physical.lookupBrand.isNotBlank()) {
+                            Text(
+                                "TAC lookup: " + listOf(physical.lookupBrand, physical.lookupModel).filter { it.isNotBlank() }.joinToString(" ") +
+                                    (if (physical.lookupSource.isNotBlank()) " (${physical.lookupSource})" else ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                            )
+                        } else {
+                            Text("TAC lookup: not performed", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        PhysicalAssessmentStore.questions.forEachIndexed { index, question ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(question, color = TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text(
+                                    if (physical.answers.getOrNull(index) == true) "Yes" else "No",
+                                    color = if (physical.answers.getOrNull(index) == true) Green else com.phonedoctor.plus.core.Red,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Text(
+                            "Condition answers are self-reported; IMEI checksum does not verify blacklist or ownership status.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             }
 

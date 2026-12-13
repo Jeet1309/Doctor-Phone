@@ -61,6 +61,7 @@ import com.phonedoctor.plus.data.CheckGroup
 import com.phonedoctor.plus.data.CheckItem
 import com.phonedoctor.plus.data.CheckupStore
 import com.phonedoctor.plus.data.Checks
+import com.phonedoctor.plus.ui.checkup.PhysicalAssessmentScreen
 import com.phonedoctor.plus.ui.AppBottomBar
 import com.phonedoctor.plus.ui.ScoreRing
 import com.phonedoctor.plus.ui.Tab
@@ -80,6 +81,7 @@ fun CheckupScreen(
     var seq by remember { mutableStateOf<List<Int>>(emptyList()) }
     var awaiting by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf(-1) }
+    var showPhysical by remember { mutableStateOf(false) }
 
     fun intentFor(id: Int, auto: Boolean) = Intent(context, TestHostActivity::class.java)
         .putExtra(TestHostActivity.EXTRA_ID, id)
@@ -88,7 +90,7 @@ fun CheckupScreen(
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         awaiting = false
-        if (seq.isEmpty()) onReport()
+        if (seq.isEmpty()) showPhysical = true
     }
 
     androidx.compose.runtime.LaunchedEffect(awaiting, seq) {
@@ -120,13 +122,21 @@ fun CheckupScreen(
             if (awaiting) {
                 CheckupStore.set(context, currentId, 2, "Skipped - no response")
                 awaiting = false
-                if (seq.isEmpty()) onReport()
+                if (seq.isEmpty()) showPhysical = true
             }
         }
     }
     val score = CheckupStore.score()
     val tested = CheckupStore.testedCount()
     val failed = CheckupStore.failedCount()
+
+    if (showPhysical) {
+        PhysicalAssessmentScreen(
+            onBack = { showPhysical = false },
+            onComplete = { showPhysical = false; onReport() },
+        )
+        return
+    }
 
     Scaffold(
         containerColor = Bg,
@@ -214,6 +224,14 @@ fun CheckupScreen(
                                 Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("View certificate", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { showPhysical = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Text("Physical condition", style = MaterialTheme.typography.labelLarge, color = Blue)
                             }
                         }
                     }
