@@ -205,11 +205,11 @@ fun PriceScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Green),
                 ) {
-                    if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color(0xFF04231A), strokeWidth = 2.dp)
+                    if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                     else {
-                        Icon(Icons.Rounded.Sell, contentDescription = null, tint = Color(0xFF04231A), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Sell, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Get my price", fontWeight = FontWeight.SemiBold, color = Color(0xFF04231A))
+                        Text("Get my price", fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                 }
             }
@@ -264,7 +264,7 @@ private fun OfferCard(quote: PriceQuote, onRefresh: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF0F3B2C), Color(0xFF122033))))
+            .background(Brush.linearGradient(listOf(Color(0xFFE5F2ED), Color(0xFFE7EEF2))))
             .padding(20.dp),
     ) {
         Column {

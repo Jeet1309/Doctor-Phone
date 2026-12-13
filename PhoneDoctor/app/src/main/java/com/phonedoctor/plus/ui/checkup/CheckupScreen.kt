@@ -166,45 +166,54 @@ fun CheckupScreen(
 
             item {
                 CardBox {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ScoreRing(score, 96)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                when {
-                                    tested == 0 -> "Ready to test"
-                                    failed > 0 -> "$failed issue${if (failed == 1) "" else "s"} found"
-                                    else -> "All good so far"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${CheckupStore.passedCount()} passed • $failed failed • ${CheckupStore.skippedCount()} skipped",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { seq = Checks.items.filter { it.implemented }.map { it.id }; awaiting = false },
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color(0xFF04231A)),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                ) {
-                                    Text("Run all tests", style = MaterialTheme.typography.labelLarge)
-                                }
-                                Button(
-                                    onClick = onReport,
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Blue, contentColor = Color.White),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("View certificate", style = MaterialTheme.typography.labelLarge)
-                                }
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ScoreRing(score, 96)
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    when {
+                                        tested == 0 -> "Ready to test"
+                                        failed > 0 -> "$failed issue${if (failed == 1) "" else "s"} found"
+                                        else -> "All good so far"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "${CheckupStore.passedCount()} passed • $failed failed • ${CheckupStore.skippedCount()} skipped",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                        }
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { seq = Checks.items.filter { it.implemented }.map { it.id }; awaiting = false },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                            ) {
+                                Text("Run all tests", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                            Button(
+                                onClick = onReport,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Blue.copy(alpha = 0.12f),
+                                    contentColor = Blue,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                            ) {
+                                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("View certificate", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                         }
                     }

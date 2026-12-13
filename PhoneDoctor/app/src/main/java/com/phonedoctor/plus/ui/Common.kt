@@ -178,8 +178,8 @@ fun ActionCard(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(buttonText, style = MaterialTheme.typography.labelLarge, color = Color(0xFF08101F))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color(0xFF08101F), modifier = Modifier.size(16.dp))
+                Text(buttonText, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
     }

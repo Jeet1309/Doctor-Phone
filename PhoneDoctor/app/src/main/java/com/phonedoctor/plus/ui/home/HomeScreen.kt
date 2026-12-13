@@ -135,7 +135,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF1B2B58), Color(0xFF141C2E))))
+                        .background(Brush.linearGradient(listOf(Color.White, Color(0xFFE7EEF2))))
                         .padding(18.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -143,7 +143,7 @@ fun HomeScreen(
                             Text(
                                 "Your device",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
+                                color = Blue,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -272,10 +272,10 @@ private fun Badge(text: String) {
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(Blue.copy(alpha = 0.10f))
             .padding(horizontal = 9.dp, vertical = 4.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+        ) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
     }
 }
 

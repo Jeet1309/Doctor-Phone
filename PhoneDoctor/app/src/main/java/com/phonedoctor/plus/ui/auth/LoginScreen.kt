@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phonedoctor.plus.core.Bg
 import com.phonedoctor.plus.core.Blue
 import com.phonedoctor.plus.core.Green
 import com.phonedoctor.plus.core.Red
@@ -137,7 +138,7 @@ fun LoginScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0E1730), Color(0xFF0B1220), Color(0xFF0B1220)),
+                    listOf(Bg, Color.White, Bg),
                 ),
             ),
     ) {
@@ -250,8 +251,8 @@ fun LoginScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Green),
                 ) {
-                    if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color(0xFF04231A), strokeWidth = 2.dp)
-                    else Text("Verify & continue", fontWeight = FontWeight.SemiBold, color = Color(0xFF04231A))
+                    if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                    else Text("Verify & continue", fontWeight = FontWeight.SemiBold, color = Color.White)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -13,7 +13,7 @@ repo but are separate concerns; the checkup replica does not depend on them beyo
 PhoneDoctor/
   app/src/main/java/com/phonedoctor/plus/
     MainActivity.kt                 onboarding / login / tab shell
-    core/Theme.kt                   light theme + colours (original palette)
+    core/Theme.kt                   light cool-grey/slate/green palette
     data/Checks.kt                  35 check definitions + groups
     data/CheckupStore.kt            persisted results (SharedPreferences pd_checkups.xml)
     ui/checkup/CheckupScreen.kt     list, run-all sequence, report entry, 10s touch timer glue
@@ -63,15 +63,26 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - **GPS**: fullscreen map with pin, Signal/Speed/Altitude strip, red ✕ / green ✓; rejection or timeout
   is stored as **Skipped**.
 - **Accelerometer**: fullscreen ball game, 4 large targets, tilt-controlled ball, 20 % hit radius,
-  dead-zone 0.4 m/s².
+  four targets randomized per play; calibrated against the initial sensor baseline, reports live X/Y
+  values, and only passes after the sensor range changes and all four targets are reached. Larger ball
+  and targets improve visibility.
 - **Gyroscope**: rotating-phone graphic, requires 720° accumulated rotation.
 - **Compass / proximity / light**: dial graphic; light requires a real >15 lux change.
 - **Bluetooth**: 8 s discovery scan; passes only with found or paired devices.
 - **Fingerprint**: any finger that reaches the sensor counts as a pass (`onAuthenticationFailed`).
 - **Call function**: SIM-ready + network-in-service check (no longer a duplicate of Cellular).
 - **CPU/Memory/Storage**: original algorithms (JPEG 48×, arraycopy MB/s, 20 MB RW) with 3-run storage average.
+- **Checkup summary card**: run-all and certificate actions are separate full-width buttons to prevent
+  certificate text wrapping vertically on narrow phones.
 
 ## Known gaps / verification
+- Latest visual pass: cool light-grey background, white surfaces, slate-blue secondary text/actions and
+  restrained green success actions. Home hero is light instead of navy; Checkup score/actions are
+  vertically arranged so the certificate label cannot wrap; login/onboarding and price offer surfaces
+  use the same light palette.
+- Accelerometer game now randomizes four separated target positions each play, calibrates against the
+  initial sensor baseline, displays live tilt X/Y, and requires both sensor range movement and all four
+  target reaches before passing. Target and ball sizes are enlarged for visibility.
 - Emulator has no back camera/flash/audio loopback/BT devices and was offline during the last passes;
   camera, flash, audio, vibrator, BT, connector must be confirmed on a physical phone.
 - Last emulator run: touch swipes/taps did not register (suspected emulator input quirk after immersive

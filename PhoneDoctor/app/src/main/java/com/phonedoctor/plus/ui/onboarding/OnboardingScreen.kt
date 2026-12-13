@@ -84,7 +84,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0E1730), Bg)))
+            .background(Brush.verticalGradient(listOf(Bg, Color.White)))
             .imePadding(),
     ) {
         Column(

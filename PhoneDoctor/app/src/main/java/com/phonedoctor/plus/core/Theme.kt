@@ -10,17 +10,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val Bg = Color(0xFFF4F6F8)
+val Bg = Color(0xFFF2F4F6)
 val Surface1 = Color(0xFFFFFFFF)
-val Surface2 = Color(0xFFEEEEEE)
-val Stroke = Color(0xFFDCE3E9)
-val TextPrimary = Color(0xFF111417)
-val TextSecondary = Color(0xFF446D8C)
-val Blue = Color(0xFF4F829F)
-val Green = Color(0xFF2E9E6B)
-val Red = Color(0xFFE5484D)
-val Amber = Color(0xFFFFB020)
-val Purple = Color(0xFF8B5CF6)
+val Surface2 = Color(0xFFE9EDF0)
+val Stroke = Color(0xFFD9E0E5)
+val TextPrimary = Color(0xFF171D22)
+val TextSecondary = Color(0xFF5C7A8A)
+val Blue = Color(0xFF537F94)
+val Green = Color(0xFF329A73)
+val Red = Color(0xFFD85C62)
+val Amber = Color(0xFFD99A35)
+val Purple = Color(0xFF776FA5)
 
 private val light = lightColorScheme(
     primary = Blue,

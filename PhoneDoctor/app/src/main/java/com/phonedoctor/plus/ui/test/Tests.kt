@@ -699,16 +699,48 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
     val tilt = remember { floatArrayOf(0f, 0f) }
     var ball by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
     val targets = remember {
-        listOf(Offset(0.22f, 0.22f), Offset(0.78f, 0.24f), Offset(0.24f, 0.76f), Offset(0.76f, 0.78f))
+        val random = Random(System.nanoTime())
+        val points = mutableListOf<Offset>()
+        fun distance(a: Offset, b: Offset): Float {
+            val dx = a.x - b.x
+            val dy = a.y - b.y
+            return kotlin.math.sqrt(dx * dx + dy * dy)
+        }
+        while (points.size < 4) {
+            var attempts = 0
+            while (points.size < 4 && attempts++ < 200) {
+                val candidate = Offset(
+                    0.18f + random.nextFloat() * 0.64f,
+                    0.18f + random.nextFloat() * 0.64f,
+                )
+                if (distance(candidate, Offset(0.5f, 0.5f)) > 0.22f &&
+                    points.none { existing -> distance(existing, candidate) < 0.28f }
+                ) points.add(candidate)
+            }
+        }
+        points.toList()
     }
     val hit = remember { mutableStateListOf(false, false, false, false) }
     var done by remember { mutableStateOf(false) }
+    var baselineX by remember { mutableFloatStateOf(Float.NaN) }
+    var baselineY by remember { mutableFloatStateOf(Float.NaN) }
+    var minX by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    var maxX by remember { mutableFloatStateOf(-Float.MAX_VALUE) }
+    var minY by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    var maxY by remember { mutableFloatStateOf(-Float.MAX_VALUE) }
 
     DisposableEffect(sensor) {
         if (sensor == null) missing = true else {
             val l = object : SensorEventListener {
                 override fun onSensorChanged(e: SensorEvent) {
-                    tilt[0] = e.values[0]; tilt[1] = e.values[1]
+                    if (baselineX.isNaN()) {
+                        baselineX = e.values[0]
+                        baselineY = e.values[1]
+                    }
+                    tilt[0] = e.values[0] - baselineX
+                    tilt[1] = e.values[1] - baselineY
+                    minX = minOf(minX, tilt[0]); maxX = maxOf(maxX, tilt[0])
+                    minY = minOf(minY, tilt[1]); maxY = maxOf(maxY, tilt[1])
                 }
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
             }
@@ -721,20 +753,24 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
     LaunchedEffect(Unit) {
         if (missing) { onAutoResult(0, "No accelerometer"); return@LaunchedEffect }
         while (!done) {
-            val ax = if (abs(tilt[0]) < 0.4f) 0f else tilt[0]
-            val ay = if (abs(tilt[1]) < 0.4f) 0f else tilt[1]
+            val ax = if (abs(tilt[0]) < 0.35f) 0f else tilt[0]
+            val ay = if (abs(tilt[1]) < 0.35f) 0f else tilt[1]
             val dx = (-ax / 9.8f).coerceIn(-1f, 1f) * 0.022f
             val dy = (ay / 9.8f).coerceIn(-1f, 1f) * 0.022f
             ball = Offset((ball.x + dx).coerceIn(0.07f, 0.93f), (ball.y + dy).coerceIn(0.07f, 0.93f))
             targets.forEachIndexed { i, target ->
                 if (!hit[i] && (ball - target).getDistance() < 0.2f) hit[i] = true
             }
-            if (hit.all { it }) { done = true; onAutoResult(1, "Ball reached all 4 targets - accelerometer works") }
+            val sensorMoved = (maxX - minX) > 1.0f || (maxY - minY) > 1.0f
+            if (hit.all { it } && sensorMoved) {
+                done = true
+                onAutoResult(1, "Ball reached all 4 random targets; accelerometer values changed")
+            }
             delay(16)
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFFF4F6F8))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFFF2F4F6))) {
         if (missing) {
             Text("Accelerometer not found", color = Red, modifier = Modifier.align(Alignment.Center))
         } else {
@@ -742,11 +778,11 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
                 targets.forEachIndexed { i, target ->
                     drawCircle(
                         if (hit[i]) Green.copy(alpha = 0.55f) else Color(0xFFB8D4E8),
-                        radius = 102f,
+                            radius = 120f,
                         center = Offset(target.x * size.width, target.y * size.height),
                     )
                 }
-                drawCircle(Blue, radius = 102f, center = Offset(ball.x * size.width, ball.y * size.height))
+                drawCircle(Blue, radius = 120f, center = Offset(ball.x * size.width, ball.y * size.height))
             }
             Text(
                 "Tilt the phone to roll the ball onto every dot",
@@ -759,6 +795,12 @@ private fun AccelerometerGameTest(onAutoResult: (Int, String) -> Unit) {
                 color = Color(0xFF4F829F),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            )
+            Text(
+                "Tilt X ${"%.1f".format(tilt[0])}  Y ${"%.1f".format(tilt[1])}",
+                color = Color(0xFF5C7A8A),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
             )
         }
     }
