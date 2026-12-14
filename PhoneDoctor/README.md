@@ -70,6 +70,8 @@ App → login screen → gear icon → server URL.
 
 ## Notes
 
-- No third-party API keys are shipped in the APK. The price source is a public
+- No price-provider key is shipped in the APK. The IMEI lookup key is currently injected from the local
+  `.env` into BuildConfig for testing and is extractable from the test APK; move it behind the server before
+  distribution. The price source is a public
   web page; nothing secret is embedded.
 - `android:usesCleartextTraffic` is enabled only in debug builds.

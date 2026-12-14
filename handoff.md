@@ -75,14 +75,15 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - **Checkup summary card**: run-all and certificate actions are separate full-width buttons to prevent
   certificate text wrapping vertically on narrow phones.
 
-## IMEI lookup (optional)
-- Physical screen: IMEI is validated locally with Luhn checksum (15 digits).
-- Optional online TAC lookup: Settings dialog accepts an API key and endpoint (default `https://dash.imei.info/api/check/imei/`).
-  `{imei}` and `{key}` placeholders are supported; otherwise `imei` and `API_KEY` query parameters are appended.
-- The JSON response is parsed flexibly for brand/manufacturer/vendor and model/device/name fields; the result is compared to
-  `Build.MANUFACTURER`/model as a soft mismatch warning and stored for the report.
-- No API key ships with the app; without one the lookup button opens Settings. Results do not establish ownership,
-  blacklist status or authenticity.
+## IMEI lookup (test configuration)
+- Physical screen: IMEI is entered manually and validated locally with the 15-digit Luhn checksum.
+- The local root `.env` supplies `key=` to Gradle; it is ignored by Git and is not packaged as an asset/file.
+  The value is compiled into `BuildConfig` for this testing APK, so it is extractable from the APK. This is
+  temporary; move lookup behind the server before public distribution.
+- Provider: IMEICheck free model/brand endpoint (`alpha.imeicheck.com`). Build-time endpoint/key defaults
+  can be overridden in the app's IMEI lookup Settings. The response is parsed for brand/model/name and
+  the TAC result is compared with Android's detected manufacturer/model as a warning.
+- Lookup identifies TAC/model only. It does not verify ownership, blacklist status or authenticity.
 
 ## Known gaps / verification
 - Latest visual pass: cool light-grey background, white surfaces, slate-blue secondary text/actions and
