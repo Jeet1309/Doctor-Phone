@@ -102,7 +102,7 @@ fun scoreColor(score: Int): Color = when {
 fun resultLabel(result: Int): String = when (result) {
     1 -> "Passed"
     0 -> "Failed"
-    2 -> "Skipped"
+    2 -> "Not tested"
     else -> "Not tested"
 }
 

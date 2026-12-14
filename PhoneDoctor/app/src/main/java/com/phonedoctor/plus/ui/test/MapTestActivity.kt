@@ -38,6 +38,7 @@ class MapTestActivity : ComponentActivity() {
     }
 
     private var map: MapView? = null
+    private var finished = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +148,9 @@ class MapTestActivity : ComponentActivity() {
         }
 
         setContentView(root)
+        root.postDelayed({
+            if (!finished) finishWith(false, "Location confirmation timed out")
+        }, 45_000)
     }
 
     @SuppressLint("MissingPermission")
@@ -163,6 +167,8 @@ class MapTestActivity : ComponentActivity() {
     }
 
     private fun finishWith(ok: Boolean, detail: String) {
+        if (finished) return
+        finished = true
         intent.getIntExtra(EXTRA_CHECK_ID, -1).takeIf { it >= 0 }?.let {
             com.phonedoctor.plus.data.CheckupStore.set(this, it, if (ok) 1 else 2, detail)
         }
