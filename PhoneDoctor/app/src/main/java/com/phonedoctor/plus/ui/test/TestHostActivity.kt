@@ -176,6 +176,15 @@ private fun TestScreen(
     var bigResult by remember { mutableStateOf<Int?>(null) }
     var bigDetail by remember { mutableStateOf("") }
     val host = context as? TestHostActivity
+    val requiredPermission = item.needsPermission
+    val isLocationTest = item.id == 19
+    val hasRequiredPermission = requiredPermission == null ||
+        ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED ||
+        (isLocationTest && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    var permissionResolved by remember(requiredPermission) {
+        mutableStateOf(hasRequiredPermission)
+    }
+    var externalLaunched by remember(item.id) { mutableStateOf(false) }
     var volUp by remember { mutableStateOf(false) }
     var volDown by remember { mutableStateOf(false) }
     DisposableEffect(title) {
@@ -209,8 +218,14 @@ private fun TestScreen(
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = if (isLocationTest) {
+            grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        } else {
+            requiredPermission == null || grants[requiredPermission] == true
+        }
+        permissionResolved = true
         if (!granted) {
             autoResult = 2
             autoDetail = "Permission denied"
@@ -246,25 +261,36 @@ private fun TestScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (auto) {
-            val t = title.lowercase()
-            val target = when {
-                t.contains("gps") || t.contains("location") -> MapTestActivity::class.java
-                t.contains("camera") || t.contains("flash") -> CameraTestActivity::class.java
-                else -> null
+    LaunchedEffect(requiredPermission, permissionResolved, item.id) {
+        if (requiredPermission != null && !permissionResolved) {
+            val requested = if (isLocationTest) {
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            } else {
+                arrayOf(requiredPermission)
             }
-            if (target != null) {
-                CheckupStore.clear(context, item.id)
-                host?.startActivityForResult(
-                    Intent(context, target)
-                        .putExtra(TestHostActivity.EXTRA_ID, item.id)
-                        .putExtra("check_id", item.id)
-                        .putExtra("front", t.contains("front"))
-                        .putExtra("mode", if (t.contains("flash")) "flash" else "photo"),
-                    4321,
-                )
-            }
+            permissionLauncher.launch(requested)
+        }
+    }
+
+    LaunchedEffect(permissionResolved, item.id) {
+        if (!permissionResolved || externalLaunched) return@LaunchedEffect
+        val t = title.lowercase()
+        val target = when {
+            t.contains("gps") || t.contains("location") -> MapTestActivity::class.java
+            t.contains("camera") || t.contains("flash") -> CameraTestActivity::class.java
+            else -> null
+        }
+        if (target != null) {
+            externalLaunched = true
+            CheckupStore.clear(context, item.id)
+            host?.startActivityForResult(
+                Intent(context, target)
+                    .putExtra(TestHostActivity.EXTRA_ID, item.id)
+                    .putExtra("check_id", item.id)
+                    .putExtra("front", t.contains("front"))
+                    .putExtra("mode", if (t.contains("flash")) "flash" else "photo"),
+                4321,
+            )
         }
     }
 
@@ -272,13 +298,6 @@ private fun TestScreen(
         val r = autoResult ?: return@LaunchedEffect
         bigDetail = autoDetail
         bigResult = r
-    }
-
-    LaunchedEffect(Unit) {
-        val perm = item.needsPermission
-        if (perm != null && ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED) {
-            permissionLauncher.launch(perm)
-        }
     }
 
     Scaffold(
@@ -354,13 +373,20 @@ private fun TestScreen(
                     contentScale = ContentScale.Fit,
                 )
             }
-            TestContent(
-                item = item,
-                onAutoResult = { result, detail ->
-                    autoResult = result
-                    autoDetail = detail
-                },
-            )
+            val externalTest = title.lowercase().let {
+                it.contains("gps") || it.contains("location") || it.contains("camera") || it.contains("flash")
+            }
+            if (externalTest) {
+                Text("Opening ${title.lowercase()} test…", color = TextSecondary, modifier = Modifier.align(Alignment.Center))
+            } else {
+                TestContent(
+                    item = item,
+                    onAutoResult = { result, detail ->
+                        autoResult = result
+                        autoDetail = detail
+                    },
+                )
+            }
             if (autoResult == null && bigResult == null &&
                 !title.lowercase().contains("touch screen") &&
                 !title.lowercase().contains("display") &&

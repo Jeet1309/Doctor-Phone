@@ -63,8 +63,10 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - **Flash**: one shot with flash, one without, focus-aware (autofocus + settle), centre-crop brightness.
 - **Connector**: requires plug AND unplug of USB/charger (`ACTION_POWER_*` + USB attach/detach,
   receiver registered `RECEIVER_EXPORTED`; initial sticky charge state counts as plugged).
-- **GPS**: fullscreen map with pin, Signal/Speed/Altitude strip, red ✕ / green ✓; rejection, Back or
-  confirmation timeout is **Not tested/Skipped**.
+- **GPS**: both single and all-run launch the same fullscreen map test after location permission is
+  resolved. It subscribes to GPS/network updates (not only cached locations), shows fix accuracy, centers
+  on the latest fix, and enables confirmation only after a fix. Rejection, Back or 45 s without a fix is
+  **Not tested/Skipped**.
 - **Accelerometer**: fullscreen ball game, 4 large targets, tilt-controlled ball, 20 % hit radius,
   four targets randomized per play; calibrated against the initial sensor baseline, reports live X/Y
   values, and only passes after the sensor range changes and all four targets are reached. Larger ball

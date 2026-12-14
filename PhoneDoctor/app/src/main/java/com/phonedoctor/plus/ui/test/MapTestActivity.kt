@@ -9,8 +9,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -39,6 +42,10 @@ class MapTestActivity : ComponentActivity() {
 
     private var map: MapView? = null
     private var finished = false
+    private var hasFix = false
+    private var locationManager: LocationManager? = null
+    private var locationListener: LocationListener? = null
+    private var gpsStatus: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +71,18 @@ class MapTestActivity : ComponentActivity() {
         mv.controller.setCenter(GeoPoint(20.5937, 78.9629))
         root.addView(mv, FrameLayout.LayoutParams(-1, -1))
 
+        val status = TextView(this).apply {
+            text = "Acquiring GPS location…"
+            textSize = 14f
+            setTextColor(Color.parseColor("#344B59"))
+            setBackgroundColor(Color.argb(230, 255, 255, 255))
+            setPadding(24, 14, 24, 14)
+        }
+        gpsStatus = status
+        root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(24, 28, 24, 0)
+        })
+
         val pin = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E5484D") }
             override fun onDraw(canvas: Canvas) {
@@ -84,9 +103,9 @@ class MapTestActivity : ComponentActivity() {
         }
         root.addView(pin, FrameLayout.LayoutParams(96, 132, Gravity.CENTER))
 
-        var signal = "Good"
-        var speed = "0.0 m/s"
-        var altitude = "0.0 m"
+        var signal = "Searching"
+        var speed = "—"
+        var altitude = "—"
 
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -95,15 +114,18 @@ class MapTestActivity : ComponentActivity() {
         }
         val valuesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val labelsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val valueViews = mutableListOf<TextView>()
         fun col(label: String, value: String) {
             labelsRow.addView(TextView(this).apply {
                 text = label; textSize = 12f; setTextColor(Color.parseColor("#446D8C"))
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            valuesRow.addView(TextView(this).apply {
+            val valueView = TextView(this).apply {
                 text = value; textSize = 15f; setTextColor(Color.parseColor("#111417"))
                 gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            valueViews += valueView
+            valuesRow.addView(valueView, LinearLayout.LayoutParams(0, -2, 1f))
         }
         col("Signal", signal)
         col("Speed", speed)
@@ -123,7 +145,13 @@ class MapTestActivity : ComponentActivity() {
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor(color))
-                setOnClickListener { finishWith(ok, if (ok) "Location confirmed" else "Location rejected") }
+                setOnClickListener {
+                    if (ok && !hasFix) {
+                        gpsStatus?.text = "Waiting for a GPS fix before confirmation"
+                    } else {
+                        finishWith(ok, if (ok) "Location confirmed" else "Location not confirmed")
+                    }
+                }
             }, LinearLayout.LayoutParams(0, 150, 1f).apply { setMargins(12, 0, 12, 0) })
         }
         action("\u2715", "#E5484D", false)
@@ -132,38 +160,58 @@ class MapTestActivity : ComponentActivity() {
 
         root.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            centerOnLocation { loc ->
-                signal = when {
-                    loc.accuracy < 15f -> "Good"
-                    loc.accuracy < 40f -> "Fair"
-                    else -> "Weak"
-                }
-                speed = "%.1f m/s".format(loc.speed)
-                altitude = "%.1f m".format(loc.altitude)
-                (valuesRow.getChildAt(0) as TextView).text = signal
-                (valuesRow.getChildAt(1) as TextView).text = speed
-                (valuesRow.getChildAt(2) as TextView).text = altitude
+        startLocationUpdates { loc ->
+            hasFix = true
+            signal = when {
+                loc.accuracy < 15f -> "Good"
+                loc.accuracy < 40f -> "Fair"
+                else -> "Weak"
             }
+            speed = "%.1f m/s".format(loc.speed)
+            altitude = "%.1f m".format(loc.altitude)
+            valueViews[0].text = signal
+            valueViews[1].text = speed
+            valueViews[2].text = altitude
+            gpsStatus?.text = "GPS fix · ±%.0f m accuracy".format(loc.accuracy)
+            mv.controller.setCenter(GeoPoint(loc.latitude, loc.longitude))
+            mv.invalidate()
         }
 
         setContentView(root)
         root.postDelayed({
-            if (!finished) finishWith(false, "Location confirmation timed out")
+            if (!finished) finishWith(false, if (hasFix) "Location confirmation timed out" else "No GPS fix before timeout")
         }, 45_000)
     }
 
     @SuppressLint("MissingPermission")
-    private fun centerOnLocation(onFound: (android.location.Location) -> Unit) {
-        val mv = map ?: return
-        val lm = getSystemService(LOCATION_SERVICE) as LocationManager
-        val loc = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
-            ?: runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
-            ?: runCatching { lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull()
-            ?: return
-        mv.controller.setCenter(GeoPoint(loc.latitude, loc.longitude))
-        mv.invalidate()
-        onFound(loc)
+    private fun startLocationUpdates(onLocation: (Location) -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            gpsStatus?.text = "Location permission is required"
+            finishWith(false, "Location permission not granted")
+            return
+        }
+        val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+        locationManager = manager
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) = onLocation(location)
+            override fun onProviderEnabled(provider: String) { gpsStatus?.text = "Acquiring GPS location…" }
+            override fun onProviderDisabled(provider: String) { gpsStatus?.text = "Enable location services to continue" }
+        }
+        locationListener = listener
+
+        val cached = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            .firstNotNullOfOrNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+        if (cached != null) onLocation(cached)
+
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+            runCatching {
+                if (manager.isProviderEnabled(provider)) {
+                    manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
+                }
+            }
+        }
     }
 
     private fun finishWith(ok: Boolean, detail: String) {
@@ -178,5 +226,10 @@ class MapTestActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); map?.onResume() }
     override fun onPause() { map?.onPause(); super.onPause() }
-    override fun onDestroy() { map?.onDetach(); map = null; super.onDestroy() }
+    override fun onDestroy() {
+        locationListener?.let { listener -> runCatching { locationManager?.removeUpdates(listener) } }
+        locationListener = null
+        map?.onDetach(); map = null
+        super.onDestroy()
+    }
 }
