@@ -47,8 +47,7 @@ returned in the API response. For production set `OTP_DEV_MODE=false`.
 ### APIs
 
 - `GET /health`
-- Contacts database: `contacts(phone,email,created_at,last_seen,last_otp_at,verified_at)` records every OTP request (and marks verified after success); verified accounts are also in `users`.
-- `POST /api/auth/request-otp` and `POST /api/auth/verify-otp` — login uses mobile + email; OTP is sent to email and both are stored in the server user database.
+- `POST /api/auth/request-otp` and `POST /api/auth/verify-otp` — login uses mobile + email; OTP is sent to email. Phone and email are stored only in `users` after successful OTP verification (pending OTPs in `otps` are temporary). Unique phone/email constraints prevent duplicate accounts; conflicting phone/email pairs return HTTP 409. Tokens last 90 days.
 - `GET /api/models?q=...` — search the seeded mobile catalogue.
 - `GET /api/price?model=...&storage=...` — returns the catalogue current price and base price only
   (current − ₹2,000 if current < ₹20,000, otherwise current − ₹5,000).

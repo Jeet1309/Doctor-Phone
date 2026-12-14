@@ -51,16 +51,6 @@ db.exec(`
     attempts INTEGER NOT NULL DEFAULT 0,
     sent_at INTEGER NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS contacts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    phone TEXT NOT NULL,
-    email TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    last_seen INTEGER NOT NULL,
-    last_otp_at INTEGER,
-    verified_at INTEGER,
-    UNIQUE(phone, email)
-  );
   CREATE TABLE IF NOT EXISTS mobiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     brand TEXT NOT NULL,
@@ -74,6 +64,7 @@ db.exec(`
 `);
 
 // Migration for databases created before email login.
+db.exec('DROP TABLE IF EXISTS contacts');
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
 try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL'); } catch { /* ignore */ }
@@ -104,7 +95,7 @@ seedMobiles();
 const secretFile = path.join(DATA_DIR, 'jwt-secret.txt');
 if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
 const JWT_SECRET = process.env.JWT_SECRET || fs.readFileSync(secretFile, 'utf8').trim();
-const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -439,10 +430,7 @@ const server = http.createServer(async (req, res) => {
 
       const otp = String(crypto.randomInt(100000, 1000000));
       const now = Date.now();
-      db.prepare(`INSERT INTO contacts (phone, email, created_at, last_seen, last_otp_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(phone, email) DO UPDATE SET last_seen=excluded.last_seen, last_otp_at=excluded.last_otp_at`)
-        .run(phone, email, now, now, now);
+      db.prepare('DELETE FROM otps WHERE expires_at < ?').run(now);
       db.prepare(`INSERT INTO otps (email, phone, hash, expires_at, attempts, sent_at)
         VALUES (?, ?, ?, ?, 0, ?)
         ON CONFLICT(email) DO UPDATE SET phone=excluded.phone, hash=excluded.hash,
@@ -486,10 +474,18 @@ const server = http.createServer(async (req, res) => {
       }
       db.prepare('DELETE FROM otps WHERE email = ?').run(email);
       const now = Date.now();
-      db.prepare(`UPDATE contacts SET verified_at = COALESCE(verified_at, ?), last_seen = ? WHERE phone = ? AND email = ?`)
-        .run(now, now, phone, email);
-      let user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
-      if (!user) user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE phone = ?').get(phone);
+      const byEmail = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
+      const byPhone = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE phone = ?').get(phone);
+      if (byEmail && byPhone && byEmail.id !== byPhone.id) {
+        return json(res, 409, { message: 'This email and mobile number belong to different accounts' });
+      }
+      if (byEmail && byEmail.phone !== phone && byEmail.phone) {
+        return json(res, 409, { message: 'This email is already registered with a different mobile number' });
+      }
+      if (byPhone && byPhone.email && byPhone.email !== email) {
+        return json(res, 409, { message: 'This mobile number is already registered with a different email address' });
+      }
+      let user = byEmail || byPhone;
       if (!user) {
         db.prepare('INSERT INTO users (phone, email, created_at) VALUES (?, ?, ?)').run(phone, email, now);
         user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
