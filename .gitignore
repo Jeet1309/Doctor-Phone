@@ -13,6 +13,7 @@ PhoneDoctor/.idea/
 OriginalDecompiled/
 issue/
 # server
+/.env
 PhoneDoctor/server/node_modules/
 PhoneDoctor/server/data/
 PhoneDoctor/server/.env

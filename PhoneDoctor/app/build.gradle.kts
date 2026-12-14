@@ -3,6 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+fun readDotEnvValue(name: String): String? {
+    val envFile = rootProject.file("../.env")
+    if (!envFile.isFile) return null
+    val line = envFile.readLines().firstOrNull { it.trimStart().startsWith("$name=") } ?: return null
+    return line.substringAfter('=').trim().trim('"', '\'').takeIf { it.isNotBlank() }
+}
+
+val imeiLookupKey = providers.gradleProperty("IMEI_LOOKUP_API_KEY").orNull
+    ?: providers.environmentVariable("IMEI_LOOKUP_API_KEY").orNull
+    ?: readDotEnvValue("key").orEmpty()
+val imeiLookupEndpoint = "https://alpha.imeicheck.com/api/free_with_key/modelBrandName?key={key}&imei={imei}&format=json"
+fun String.asBuildConfigLiteral() = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
 android {
     namespace = "com.phonedoctor.plus"
     compileSdk = 37
@@ -14,6 +27,8 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         vectorDrawables { useSupportLibrary = true }
+        buildConfigField("String", "IMEI_LOOKUP_API_KEY", imeiLookupKey.asBuildConfigLiteral())
+        buildConfigField("String", "IMEI_LOOKUP_ENDPOINT", imeiLookupEndpoint.asBuildConfigLiteral())
     }
 
     buildTypes {

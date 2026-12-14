@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.phonedoctor.plus.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -29,15 +30,17 @@ object ImeiLookup {
     private const val PREFS = "pd_imei_lookup"
     private const val KEY_API = "api_key"
     private const val KEY_URL = "endpoint"
-    const val DEFAULT_ENDPOINT = "https://dash.imei.info/api/check/imei/"
+    val DEFAULT_ENDPOINT: String get() = BuildConfig.IMEI_LOOKUP_ENDPOINT
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    fun apiKey(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_API, "").orEmpty()
+    fun apiKey(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_API, "").orEmpty()
+        return saved.ifBlank { BuildConfig.IMEI_LOOKUP_API_KEY }
+    }
 
     fun endpoint(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_URL, DEFAULT_ENDPOINT)
@@ -63,7 +66,9 @@ object ImeiLookup {
                 append(base)
                 append(if (base.contains("?")) "&" else "?")
                 append("imei=").append(imei)
-                append("&API_KEY=").append(URLEncoder.encode(key, "UTF-8"))
+                val keyParam = if (base.contains("imei.info")) "API_KEY" else "key"
+                append("&").append(keyParam).append("=").append(URLEncoder.encode(key, "UTF-8"))
+                append("&format=json")
             }
         }
 
@@ -76,8 +81,18 @@ object ImeiLookup {
                 val strings = mutableMapOf<String, String>()
                 collectStrings(root, strings)
                 val brand = pick(strings, "brand", "manufacturer", "vendor", "make") ?: ""
-                val model = pick(strings, "model", "devicename", "device", "name", "marketingname") ?: ""
-                if (brand.isBlank() && model.isBlank()) throw Exception("Lookup returned no model details")
+                val modelCode = pick(strings, "model", "devicename", "device", "marketingname") ?: ""
+                val modelName = pick(strings, "name") ?: ""
+                val model = listOf(modelCode, modelName).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                if (brand.isBlank() && model.isBlank()) {
+                    val html = pick(strings, "result") ?: ""
+                    val b = Regex("Brand:\\s*([^<\\n]+)").find(html)?.groupValues?.get(1)?.trim().orEmpty()
+                    val m = Regex("Model Name:\\s*([^<\\n]+)").find(html)?.groupValues?.get(1)?.trim().orEmpty()
+                    val code = Regex("Model:\\s*([^<\\n]+)").find(html)?.groupValues?.get(1)?.trim().orEmpty()
+                    if (b.isBlank() && m.isBlank() && code.isBlank()) throw Exception("Lookup returned no model details")
+                    val host = runCatching { java.net.URI(target).host }.getOrNull() ?: "lookup"
+                    return@use ImeiLookupResult(imei.take(8), b, listOf(code, m).filter { it.isNotBlank() }.distinct().joinToString(" · "), host)
+                }
                 val host = runCatching { java.net.URI(target).host }.getOrNull() ?: "lookup"
                 ImeiLookupResult(tac = imei.take(8), brand = brand, model = model, sourceHost = host)
             }
