@@ -13,6 +13,7 @@ private val Context.dataStore by preferencesDataStore(name = "pd_session")
 data class SessionState(
     val token: String? = null,
     val phone: String? = null,
+    val email: String? = null,
     val serverUrl: String = DEFAULT_SERVER,
     val onboarded: Boolean = false,
 ) {
@@ -26,6 +27,7 @@ data class SessionState(
 object Session {
     private val KEY_TOKEN = stringPreferencesKey("token_enc")
     private val KEY_PHONE = stringPreferencesKey("phone_enc")
+    private val KEY_EMAIL = stringPreferencesKey("email_enc")
     private val KEY_SERVER = stringPreferencesKey("server")
     private val KEY_ONBOARDED = androidx.datastore.preferences.core.booleanPreferencesKey("onboarded")
 
@@ -33,6 +35,7 @@ object Session {
         SessionState(
             token = SecureStore.decrypt(p[KEY_TOKEN]),
             phone = SecureStore.decrypt(p[KEY_PHONE]),
+            email = SecureStore.decrypt(p[KEY_EMAIL]),
             serverUrl = p[KEY_SERVER] ?: SessionState.DEFAULT_SERVER,
             onboarded = p[KEY_ONBOARDED] ?: false,
         )
@@ -40,12 +43,14 @@ object Session {
 
     suspend fun current(context: Context): SessionState = flow(context).first()
 
-    suspend fun saveAuth(context: Context, token: String, phone: String) {
+    suspend fun saveAuth(context: Context, token: String, phone: String, email: String? = null) {
         val encToken = SecureStore.encrypt(token) ?: return
         val encPhone = SecureStore.encrypt(phone) ?: return
+        val encEmail = email?.let { SecureStore.encrypt(it) }
         context.dataStore.edit {
             it[KEY_TOKEN] = encToken
             it[KEY_PHONE] = encPhone
+            if (encEmail != null) it[KEY_EMAIL] = encEmail else it.remove(KEY_EMAIL)
         }
     }
 
@@ -61,6 +66,7 @@ object Session {
         context.dataStore.edit {
             it.remove(KEY_TOKEN)
             it.remove(KEY_PHONE)
+            it.remove(KEY_EMAIL)
         }
     }
 }

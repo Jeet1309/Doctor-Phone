@@ -166,6 +166,9 @@ fun ReportScreen(
                                 null -> TextSecondary
                             },
                         )
+                        physical.ageMonths?.let {
+                            Text("Phone age: $it months", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
                         Spacer(Modifier.height(8.dp))
                         PhysicalAssessmentStore.questions.forEachIndexed { index, question ->
                             Row(

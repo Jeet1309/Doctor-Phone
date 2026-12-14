@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
@@ -35,7 +34,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -51,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.phonedoctor.plus.core.Bg
 import com.phonedoctor.plus.core.Blue
@@ -63,6 +60,7 @@ import com.phonedoctor.plus.core.TextSecondary
 import com.phonedoctor.plus.data.DeviceInfoReader
 import com.phonedoctor.plus.data.ImeiLookup
 import com.phonedoctor.plus.data.PhysicalAssessmentStore
+import com.phonedoctor.plus.data.Session
 import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -78,30 +76,23 @@ fun PhysicalAssessmentScreen(
     } }
     val imeiValid = PhysicalAssessmentStore.isValidImei(imei)
     val allAnswered = answers.all { it != null }
+    var ageMonths by remember { mutableStateOf<Int?>(null) }
     val detected = remember { DeviceInfoReader.read(context) }
     val scope = rememberCoroutineScope()
     var lookupBusy by remember { mutableStateOf(false) }
     var lookupText by remember { mutableStateOf<String?>(null) }
     var lookupError by remember { mutableStateOf<String?>(null) }
-    var showConfig by remember { mutableStateOf(false) }
-    var apiKey by remember { mutableStateOf(ImeiLookup.apiKey(context)) }
-    var endpoint by remember { mutableStateOf(ImeiLookup.endpoint(context)) }
-
     fun runLookup() {
         lookupBusy = true; lookupError = null; lookupText = null
         scope.launch {
-            ImeiLookup.lookup(context, imei)
+            val session = Session.current(context)
+            ImeiLookup.lookup(session.serverUrl, session.token, imei, detected.displayModel, detected.manufacturer)
                 .onSuccess { r ->
-                    fun normalize(value: String) = value.lowercase().filter(Char::isLetterOrDigit)
-                    val providerModels = r.model.split('·').map(::normalize).filter { it.length >= 4 }
-                    val detectedModels = listOf(detected.model, detected.displayModel).map(::normalize).filter { it.length >= 4 }
-                    val brand = normalize(r.brand)
-                    val detectedBrand = normalize(detected.manufacturer)
-                    val match = if (providerModels.isEmpty() || detectedModels.isEmpty()) null else
-                        providerModels.any { provider -> detectedModels.any { device ->
-                            provider == device || provider.contains(device) || device.contains(provider)
-                        } } && (brand.isBlank() || detectedBrand.isBlank() || brand == detectedBrand ||
-                            brand.contains(detectedBrand) || detectedBrand.contains(brand))
+                    val match = when (r.modelMatch) {
+                        "match" -> true
+                        "mismatch" -> false
+                        else -> null
+                    }
                     PhysicalAssessmentStore.saveLookup(context, match)
                     lookupText = when (match) {
                         true -> "Model matches detected phone: Yes"
@@ -136,10 +127,10 @@ fun PhysicalAssessmentScreen(
             Column(Modifier.fillMaxWidth().background(Bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Button(
                     onClick = {
-                        PhysicalAssessmentStore.save(context, imei, answers.map { it == true })
+                        PhysicalAssessmentStore.save(context, imei, answers.map { it == true }, ageMonths)
                         onComplete()
                     },
-                    enabled = imeiValid && allAnswered,
+                    enabled = imeiValid && allAnswered && ageMonths != null,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Blue),
@@ -196,18 +187,14 @@ fun PhysicalAssessmentScreen(
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Button(
-                                    onClick = { if (ImeiLookup.apiKey(context).isBlank()) showConfig = true else runLookup() },
+                                    onClick = ::runLookup,
                                     enabled = !lookupBusy,
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Blue.copy(alpha = 0.12f), contentColor = Blue),
                                 ) {
                                     if (lookupBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Blue)
-                                    else Text("Look up IMEI online", style = MaterialTheme.typography.labelLarge)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                TextButton(onClick = { apiKey = ImeiLookup.apiKey(context); endpoint = ImeiLookup.endpoint(context); showConfig = true }) {
-                                    Text("Settings", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                    else Text("Check model match", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                             lookupText?.let {
@@ -233,6 +220,27 @@ fun PhysicalAssessmentScreen(
                 Text("PHYSICAL", style = MaterialTheme.typography.labelLarge, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))
             }
 
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Surface1), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text("How old is your phone?", color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(9.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PhysicalAssessmentStore.ageOptions.chunked(2).forEach { rowOptions ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    rowOptions.forEach { option ->
+                                        AnswerButton(option.label, ageMonths == option.months, Modifier.weight(1f)) {
+                                            ageMonths = option.months
+                                        }
+                                    }
+                                    if (rowOptions.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             itemsIndexed(PhysicalAssessmentStore.questions) { index, question ->
                 Card(colors = CardDefaults.cardColors(containerColor = Surface1), shape = RoundedCornerShape(14.dp)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -248,45 +256,6 @@ fun PhysicalAssessmentScreen(
         }
     }
 
-    if (showConfig) {
-        AlertDialog(
-            onDismissRequest = { showConfig = false },
-            title = { Text("IMEI lookup settings") },
-            text = {
-                Column {
-                    Text(
-                        "Enter the API key and endpoint for your IMEI provider. The endpoint may use {imei} and {key} placeholders; otherwise both are sent as query parameters.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text("API key") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = endpoint,
-                        onValueChange = { endpoint = it },
-                        label = { Text("Endpoint") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    ImeiLookup.saveConfig(context, apiKey, endpoint)
-                    showConfig = false
-                }) { Text("Save", color = Blue) }
-            },
-            dismissButton = { TextButton(onClick = { showConfig = false }) { Text("Cancel", color = TextSecondary) } },
-        )
-    }
 }
 
 @Composable

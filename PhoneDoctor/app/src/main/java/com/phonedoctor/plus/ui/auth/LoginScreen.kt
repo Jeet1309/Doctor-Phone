@@ -76,6 +76,7 @@ fun LoginScreen(
     var server by remember { mutableStateOf(initialServer) }
     var showServerDialog by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var step by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -90,16 +91,22 @@ fun LoginScreen(
         }
     }
 
+    fun validEmail(value: String) = Regex("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$").matches(value.trim())
+
     fun requestOtp() {
         error = null
         if (phone.length != 10) {
             error = "Enter a 10-digit mobile number"
             return
         }
+        if (!validEmail(email)) {
+            error = "Enter a valid email address for the OTP"
+            return
+        }
         busy = true
         scope.launch {
             try {
-                val res = Api.requestOtp(server, phone)
+                val res = Api.requestOtp(server, phone, email.trim().lowercase())
                 devOtp = res.devOtp
                 step = 1
                 secondsLeft = 30
@@ -121,8 +128,8 @@ fun LoginScreen(
         busy = true
         scope.launch {
             try {
-                val res = Api.verifyOtp(server, phone, otp)
-                Session.saveAuth(context, res.token, res.user.phone)
+                val res = Api.verifyOtp(server, phone, email.trim().lowercase(), otp)
+                Session.saveAuth(context, res.token, res.user.phone, res.user.email ?: email.trim().lowercase())
                 Session.saveServer(context, server)
                 onSignedIn()
             } catch (e: Exception) {
@@ -179,15 +186,15 @@ fun LoginScreen(
             }
             Spacer(Modifier.height(24.dp))
             Text(
-                if (step == 0) "Welcome" else "Verify your number",
+                if (step == 0) "Welcome" else "Verify your email",
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                if (step == 0) "Sign in with your mobile number to save checkups and get your resale offer."
-                else "Enter the 6-digit code sent to +91 $phone",
+                if (step == 0) "Enter your mobile number and email. We will send a one-time code to your email."
+                else "Enter the 6-digit code sent to $email",
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary,
             )
@@ -218,10 +225,24 @@ fun LoginScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it.trim().take(254); error = null },
+                    placeholder = { Text("Email for OTP", color = TextSecondary) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    colors = fieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Surface1)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = ::requestOtp,
-                    enabled = !busy && phone.length == 10,
+                    enabled = !busy && phone.length == 10 && validEmail(email),
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Blue),
@@ -257,7 +278,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { step = 0; otp = ""; error = null }) {
-                        Text("Change number", color = TextSecondary)
+                        Text("Change details", color = TextSecondary)
                     }
                     TextButton(onClick = ::requestOtp, enabled = secondsLeft == 0 && !busy) {
                         Text(
@@ -285,7 +306,7 @@ fun LoginScreen(
             TextButton(
                 onClick = {
                     scope.launch {
-                        Session.saveAuth(context, "demo-mode", "+910000000000")
+                        Session.saveAuth(context, "demo-mode", "+910000000000", "demo@phonedoctor.local")
                         Session.saveServer(context, server)
                         onSignedIn()
                     }
@@ -297,7 +318,7 @@ fun LoginScreen(
 
             Spacer(Modifier.height(10.dp))
             Text(
-                "By continuing you agree to receive a one-time verification code on this number.",
+                "By continuing you agree to receive a one-time verification code at your email address.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary.copy(alpha = 0.8f),
             )
@@ -312,7 +333,7 @@ fun LoginScreen(
                 text = {
                     Column {
                         Text(
-                            "Auth server address (OTP + user database).",
+                            "Server address (email OTP login, catalogue and IMEI lookup).",
                             color = TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )

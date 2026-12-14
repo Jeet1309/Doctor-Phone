@@ -1,0 +1,1050 @@
+[
+  {
+    "brand": "Apple",
+    "model": "iPhone 16 Pro Max",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 109000,
+    "basePrice": 104000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 16 Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 89000,
+    "basePrice": 84000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 16",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 62000,
+    "basePrice": 57000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 16 Plus",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 70000,
+    "basePrice": 65000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 15 Pro Max",
+    "storage": "256 GB",
+    "launchYear": 2023,
+    "currentPrice": 88000,
+    "basePrice": 83000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 15 Pro",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 72000,
+    "basePrice": 67000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 15",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 49000,
+    "basePrice": 44000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 15 Plus",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 56000,
+    "basePrice": 51000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 14 Pro Max",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 64000,
+    "basePrice": 59000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 14 Pro",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 54000,
+    "basePrice": 49000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 14",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 39000,
+    "basePrice": 34000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 13",
+    "storage": "128 GB",
+    "launchYear": 2021,
+    "currentPrice": 31000,
+    "basePrice": 26000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 13 mini",
+    "storage": "128 GB",
+    "launchYear": 2021,
+    "currentPrice": 26000,
+    "basePrice": 21000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 12",
+    "storage": "64 GB",
+    "launchYear": 2020,
+    "currentPrice": 21000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone 11",
+    "storage": "64 GB",
+    "launchYear": 2019,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "Apple",
+    "model": "iPhone SE 3",
+    "storage": "64 GB",
+    "launchYear": 2022,
+    "currentPrice": 17000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S25 Ultra",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 95000,
+    "basePrice": 90000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S25 Plus",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 65000,
+    "basePrice": 60000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S25",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 52000,
+    "basePrice": 47000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S24 Ultra",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 78000,
+    "basePrice": 73000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S24",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 46000,
+    "basePrice": 41000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S23 Ultra",
+    "storage": "256 GB",
+    "launchYear": 2023,
+    "currentPrice": 56000,
+    "basePrice": 51000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S23",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 32000,
+    "basePrice": 27000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S22",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 24000,
+    "basePrice": 19000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S21 5G",
+    "storage": "128 GB",
+    "launchYear": 2021,
+    "currentPrice": 17000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy S21 FE",
+    "storage": "128 GB",
+    "launchYear": 2021,
+    "currentPrice": 16000,
+    "basePrice": 14000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy Z Flip 5",
+    "storage": "256 GB",
+    "launchYear": 2023,
+    "currentPrice": 52000,
+    "basePrice": 47000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy Z Fold 5",
+    "storage": "256 GB",
+    "launchYear": 2023,
+    "currentPrice": 78000,
+    "basePrice": 73000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy A55",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 21000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy A54",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 16000,
+    "basePrice": 14000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy A35",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 16000,
+    "basePrice": 14000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy A25",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 11000,
+    "basePrice": 9000
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy A15",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 8500,
+    "basePrice": 6500
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy M35",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 12500,
+    "basePrice": 10500
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy M34",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 10500,
+    "basePrice": 8500
+  },
+  {
+    "brand": "Samsung",
+    "model": "Galaxy M15",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 7500,
+    "basePrice": 5500
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi Note 14 Pro+",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 22000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi Note 14 Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 17000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi Note 14",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 11500,
+    "basePrice": 9500
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi Note 13 Pro",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 14000,
+    "basePrice": 12000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi Note 13",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 9000,
+    "basePrice": 7000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi 13C",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 5500,
+    "basePrice": 3500
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi 12",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 6000,
+    "basePrice": 4000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Redmi Turbo 4",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 19000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Xiaomi 14",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 42000,
+    "basePrice": 37000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Xiaomi 14 Ultra",
+    "storage": "512 GB",
+    "launchYear": 2024,
+    "currentPrice": 62000,
+    "basePrice": 57000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "Xiaomi 15",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 50000,
+    "basePrice": 45000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "POCO X7 Pro",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 20000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "POCO X6 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 16500,
+    "basePrice": 14500
+  },
+  {
+    "brand": "Xiaomi",
+    "model": "POCO M7 Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 10500,
+    "basePrice": 8500
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme GT 7 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 40000,
+    "basePrice": 35000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme GT 6",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 25000,
+    "basePrice": 20000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme 14 Pro+",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 22000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme 14",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 12000,
+    "basePrice": 10000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme 13 Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme Narzo 80 Pro",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 14000,
+    "basePrice": 12000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme Narzo 70",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 10000,
+    "basePrice": 8000
+  },
+  {
+    "brand": "Realme",
+    "model": "Realme C75",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 8500,
+    "basePrice": 6500
+  },
+  {
+    "brand": "OnePlus",
+    "model": "OnePlus 13",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 56000,
+    "basePrice": 51000
+  },
+  {
+    "brand": "OnePlus",
+    "model": "OnePlus 12",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 42000,
+    "basePrice": 37000
+  },
+  {
+    "brand": "OnePlus",
+    "model": "OnePlus 12R",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 27000,
+    "basePrice": 22000
+  },
+  {
+    "brand": "OnePlus",
+    "model": "OnePlus Nord 4",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 21000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "OnePlus",
+    "model": "OnePlus Nord CE 4",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "OnePlus",
+    "model": "OnePlus Nord CE 4 Lite",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 12000,
+    "basePrice": 10000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo X200 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 70000,
+    "basePrice": 65000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo X200",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 50000,
+    "basePrice": 45000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo X100",
+    "storage": "256 GB",
+    "launchYear": 2023,
+    "currentPrice": 40000,
+    "basePrice": 35000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo V50",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 26000,
+    "basePrice": 21000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo V40",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 22000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo V30",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 18000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo T3 Ultra",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 22000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo T3",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 13000,
+    "basePrice": 11000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo Y400",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 14000,
+    "basePrice": 12000
+  },
+  {
+    "brand": "Vivo",
+    "model": "Vivo Y28",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 10000,
+    "basePrice": 8000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo Find X8",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 56000,
+    "basePrice": 51000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo Reno 13 Pro",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 32000,
+    "basePrice": 27000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo Reno 12",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 22000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo Reno 11",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 18000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo F29 Pro",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 20000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo A5 Pro",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 13000,
+    "basePrice": 11000
+  },
+  {
+    "brand": "Oppo",
+    "model": "Oppo A3",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 9000,
+    "basePrice": 7000
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto G85",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 13500,
+    "basePrice": 11500
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto G64",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 11500,
+    "basePrice": 9500
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto G45",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 9500,
+    "basePrice": 7500
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto G34",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 8500,
+    "basePrice": 6500
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto Edge 50 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 23000,
+    "basePrice": 18000
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto Edge 50",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 19000,
+    "basePrice": 17000
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto G22",
+    "storage": "64 GB",
+    "launchYear": 2022,
+    "currentPrice": 6000,
+    "basePrice": 4000
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto G Power 5G",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 12000,
+    "basePrice": 10000
+  },
+  {
+    "brand": "Motorola",
+    "model": "Moto Razr 50",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 42000,
+    "basePrice": 37000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 9 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 68000,
+    "basePrice": 63000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 9",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 50000,
+    "basePrice": 45000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 8 Pro",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 48000,
+    "basePrice": 43000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 8",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 34000,
+    "basePrice": 29000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 7",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 26000,
+    "basePrice": 21000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 7a",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 21000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 6a",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "Google",
+    "model": "Pixel 8a",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 30000,
+    "basePrice": 25000
+  },
+  {
+    "brand": "Nothing",
+    "model": "Phone 2a",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 18000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Nothing",
+    "model": "Phone 2",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 26000,
+    "basePrice": 21000
+  },
+  {
+    "brand": "Nothing",
+    "model": "Phone 3a",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 20000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Nothing",
+    "model": "Phone 3a Pro",
+    "storage": "128 GB",
+    "launchYear": 2025,
+    "currentPrice": 24000,
+    "basePrice": 19000
+  },
+  {
+    "brand": "Nothing",
+    "model": "Phone 1",
+    "storage": "128 GB",
+    "launchYear": 2022,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "Nothing",
+    "model": "CMF Phone 1",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 10000,
+    "basePrice": 8000
+  },
+  {
+    "brand": "Infinix",
+    "model": "Zero 40",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 24000,
+    "basePrice": 19000
+  },
+  {
+    "brand": "Infinix",
+    "model": "GT 20 Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 17000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Infinix",
+    "model": "Note 50 Pro",
+    "storage": "256 GB",
+    "launchYear": 2025,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "Infinix",
+    "model": "Hot 50 Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 9500,
+    "basePrice": 7500
+  },
+  {
+    "brand": "Tecno",
+    "model": "Phantom V2",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 21000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "Tecno",
+    "model": "Camon 30",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 13000,
+    "basePrice": 11000
+  },
+  {
+    "brand": "Tecno",
+    "model": "Pova 6 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 15000,
+    "basePrice": 13000
+  },
+  {
+    "brand": "Tecno",
+    "model": "Spark 20 Pro",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 8500,
+    "basePrice": 6500
+  },
+  {
+    "brand": "iQOO",
+    "model": "iQOO 13",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 46000,
+    "basePrice": 41000
+  },
+  {
+    "brand": "iQOO",
+    "model": "iQOO Neo 9 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 27000,
+    "basePrice": 22000
+  },
+  {
+    "brand": "iQOO",
+    "model": "iQOO Z9s Pro",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 18000,
+    "basePrice": 16000
+  },
+  {
+    "brand": "iQOO",
+    "model": "iQOO Z9x",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 11500,
+    "basePrice": 9500
+  },
+  {
+    "brand": "iQOO",
+    "model": "iQOO 12",
+    "storage": "256 GB",
+    "launchYear": 2023,
+    "currentPrice": 36000,
+    "basePrice": 31000
+  },
+  {
+    "brand": "Honor",
+    "model": "Honor 200 Pro",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 30000,
+    "basePrice": 25000
+  },
+  {
+    "brand": "Honor",
+    "model": "Honor 200",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 23000,
+    "basePrice": 18000
+  },
+  {
+    "brand": "Honor",
+    "model": "Honor X9c",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 17000,
+    "basePrice": 15000
+  },
+  {
+    "brand": "Huawei",
+    "model": "Pura 70",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 52000,
+    "basePrice": 47000
+  },
+  {
+    "brand": "Huawei",
+    "model": "Nova 13",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 26000,
+    "basePrice": 21000
+  },
+  {
+    "brand": "Asus",
+    "model": "ROG Phone 8",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 52000,
+    "basePrice": 47000
+  },
+  {
+    "brand": "Asus",
+    "model": "Zenfone 11 Ultra",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 48000,
+    "basePrice": 43000
+  },
+  {
+    "brand": "Sony",
+    "model": "Xperia 1 VI",
+    "storage": "256 GB",
+    "launchYear": 2024,
+    "currentPrice": 60000,
+    "basePrice": 55000
+  },
+  {
+    "brand": "Sony",
+    "model": "Xperia 5 V",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 38000,
+    "basePrice": 33000
+  },
+  {
+    "brand": "Lava",
+    "model": "Agni 3",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 13000,
+    "basePrice": 11000
+  },
+  {
+    "brand": "Lava",
+    "model": "Blaze Curve",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 11000,
+    "basePrice": 9000
+  },
+  {
+    "brand": "Micromax",
+    "model": "In Note 3",
+    "storage": "128 GB",
+    "launchYear": 2024,
+    "currentPrice": 9000,
+    "basePrice": 7000
+  },
+  {
+    "brand": "Nokia",
+    "model": "G42 5G",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 7000,
+    "basePrice": 5000
+  },
+  {
+    "brand": "Nokia",
+    "model": "XR21",
+    "storage": "128 GB",
+    "launchYear": 2023,
+    "currentPrice": 10000,
+    "basePrice": 8000
+  }
+]

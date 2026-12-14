@@ -80,6 +80,18 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - **Checkup summary card**: run-all and certificate actions are separate full-width buttons to prevent
   certificate text wrapping vertically on narrow phones.
 
+## Email OTP + catalogue pricing
+- Login: mobile + email; 6-digit OTP sent to email (Resend/SendGrid via env; dev OTP in dev mode).
+  `users` stores phone + email; `otps` keyed by email with cooldown, rate limits, attempt lockout,
+  disposable-email blocking and 5-minute expiry.
+- Server catalogue: `server/src/mobiles-seed.json` (131 models) seeds SQLite `mobiles` with current
+  price and base price (current − ₹2,000 below ₹20,000, else − ₹5,000). Endpoints:
+  `GET /api/models?q=`, `GET /api/price?model=&storage=` (base only), `POST /api/imei/lookup`.
+- Final price is computed on-device (`data/PriceCalculator.kt`): sequential deductions on remaining
+  value — age (0.6%/month after 6 months, cap 30%), failed checkup tests (3% each, cap 30%),
+  physical "No" answers (2.5% each, cap 25%), IMEI mismatch (5%). No floor. Skipped tests ignored.
+- Physical screen asks single-choice phone age: 3 months, 6 months, 1 year, 2 years, 4 years.
+
 ## IMEI lookup (test configuration)
 - Physical screen: IMEI is entered manually and validated locally with the 15-digit Luhn checksum. The
   user-facing lookup/report only says whether the provider model matches the detected phone (Yes/No/

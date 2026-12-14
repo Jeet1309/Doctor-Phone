@@ -10,7 +10,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
-data class User(@SerializedName("id") val id: Long, @SerializedName("phone") val phone: String)
+data class User(
+    @SerializedName("id") val id: Long,
+    @SerializedName("phone") val phone: String,
+    @SerializedName("email") val email: String? = null,
+)
 
 data class OtpResponse(
     @SerializedName("sent") val sent: Boolean,
@@ -23,17 +27,28 @@ data class AuthResponse(
     @SerializedName("user") val user: User,
 )
 
+data class Deduction(
+    @SerializedName("label") val label: String,
+    @SerializedName("amount") val amount: Int,
+)
+
 data class Quote(
     @SerializedName("model") val model: String,
+    @SerializedName("brand") val brand: String? = null,
     @SerializedName("storage") val storage: String? = null,
-    @SerializedName("pincode") val pincode: String? = null,
+    @SerializedName("launchYear") val launchYear: Int = 0,
+    @SerializedName("currentPrice") val currentPrice: Int = 0,
     @SerializedName("basePrice") val basePrice: Int,
-    @SerializedName("offerPrice") val offerPrice: Int,
-    @SerializedName("minPrice") val minPrice: Int = 0,
-    @SerializedName("marketPrice") val marketPrice: Int = 0,
-    @SerializedName("source") val source: String = "cashify",
-    @SerializedName("matchedUrl") val matchedUrl: String? = null,
+    @SerializedName("offerPrice") val offerPrice: Int = 0,
+    @SerializedName("deductions") val deductions: List<Deduction> = emptyList(),
+    @SerializedName("ageMonths") val ageMonths: Int? = null,
+    @SerializedName("modelMatch") val modelMatch: Boolean? = null,
+    @SerializedName("source") val source: String = "catalogue",
     @SerializedName("updatedAt") val updatedAt: Long = 0,
+)
+
+data class ImeiLookupResponse(
+    @SerializedName("modelMatch") val modelMatch: String,
 )
 
 data class CheckupPayload(
@@ -95,20 +110,35 @@ object Api {
         return rb.build()
     }
 
-    suspend fun requestOtp(server: String, phone: String): OtpResponse =
-        parse(execute(post(server, "/api/auth/request-otp", mapOf("phone" to phone))))
+    suspend fun requestOtp(server: String, phone: String, email: String): OtpResponse =
+        parse(execute(post(server, "/api/auth/request-otp", mapOf("phone" to phone, "email" to email))))
 
-    suspend fun verifyOtp(server: String, phone: String, otp: String): AuthResponse =
-        parse(execute(post(server, "/api/auth/verify-otp", mapOf("phone" to phone, "otp" to otp))))
+    suspend fun verifyOtp(server: String, phone: String, email: String, otp: String): AuthResponse =
+        parse(execute(post(server, "/api/auth/verify-otp", mapOf("phone" to phone, "email" to email, "otp" to otp))))
 
-    suspend fun quote(server: String, model: String, storage: String?, pincode: String?): Quote {
+    suspend fun baseQuote(server: String, token: String?, model: String, storage: String?): Quote {
         val q = buildList {
             add("model=" + java.net.URLEncoder.encode(model, "UTF-8"))
             storage?.let { add("storage=" + java.net.URLEncoder.encode(it, "UTF-8")) }
-            pincode?.let { add("pin=" + java.net.URLEncoder.encode(it, "UTF-8")) }
         }.joinToString("&")
-        return parse(execute(get(server, "/api/price?$q")))
+        return parse(execute(get(server, "/api/price?$q", token)))
     }
+
+    suspend fun models(server: String, query: String): List<String> {
+        val q = java.net.URLEncoder.encode(query, "UTF-8")
+        val body = execute(get(server, "/api/models?q=$q"))
+        val items: List<Map<String, Any?>> = parse<Map<String, List<Map<String, Any?>>>>(body)["items"] ?: emptyList()
+        return items.mapNotNull { item ->
+            listOfNotNull(item["brand"], item["model"], item["storage"]).joinToString(" ").takeIf { it.isNotBlank() }
+        }
+    }
+
+    suspend fun lookupImeiModel(server: String, token: String?, imei: String, detectedModel: String, detectedManufacturer: String): ImeiLookupResponse =
+        parse(execute(post(server, "/api/imei/lookup", mapOf(
+            "imei" to imei,
+            "detectedModel" to detectedModel,
+            "detectedManufacturer" to detectedManufacturer,
+        ), token)))
 
     suspend fun saveCheckup(server: String, token: String, payload: CheckupPayload) {
         execute(post(server, "/api/checkups", payload, token))

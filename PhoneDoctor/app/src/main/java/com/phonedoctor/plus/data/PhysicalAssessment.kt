@@ -5,6 +5,7 @@ import android.content.Context
 data class PhysicalAssessmentRecord(
     val imeiChecksumValid: Boolean,
     val answers: List<Boolean>,
+    val ageMonths: Int? = null,
     val modelMatch: Boolean? = null,
 )
 
@@ -13,6 +14,16 @@ object PhysicalAssessmentStore {
     private const val IMEI_VALID = "imei_checksum_valid"
     private const val ANSWER_PREFIX = "answer_"
     private const val MODEL_MATCH = "model_match"
+    private const val AGE_MONTHS = "age_months"
+
+    data class AgeOption(val label: String, val months: Int)
+    val ageOptions = listOf(
+        AgeOption("3 months", 3),
+        AgeOption("6 months", 6),
+        AgeOption("1 year", 12),
+        AgeOption("2 years", 24),
+        AgeOption("4 years", 48),
+    )
 
     val questions = listOf(
         "Both SIM cards working?",
@@ -47,9 +58,10 @@ object PhysicalAssessmentStore {
         return sum % 10 == 0
     }
 
-    fun save(context: Context, imei: String, answers: List<Boolean>) {
+    fun save(context: Context, imei: String, answers: List<Boolean>, ageMonths: Int?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             putBoolean(IMEI_VALID, isValidImei(imei))
+            if (ageMonths != null) putInt(AGE_MONTHS, ageMonths) else remove(AGE_MONTHS)
             questions.indices.forEach { index -> putBoolean(ANSWER_PREFIX + index, answers[index]) }
         }.apply()
     }
@@ -71,6 +83,7 @@ object PhysicalAssessmentStore {
         return PhysicalAssessmentRecord(
             imeiChecksumValid = prefs.getBoolean(IMEI_VALID, false),
             answers = questions.indices.map { prefs.getBoolean(ANSWER_PREFIX + it, false) },
+            ageMonths = if (prefs.contains(AGE_MONTHS)) prefs.getInt(AGE_MONTHS, 12) else null,
             modelMatch = if (!prefs.contains(MODEL_MATCH)) null else when (prefs.getInt(MODEL_MATCH, -1)) {
                 1 -> true
                 0 -> false

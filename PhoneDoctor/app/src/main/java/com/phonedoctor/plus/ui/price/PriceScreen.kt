@@ -57,9 +57,13 @@ import com.phonedoctor.plus.core.Surface1
 import com.phonedoctor.plus.core.Surface2
 import com.phonedoctor.plus.core.TextPrimary
 import com.phonedoctor.plus.core.TextSecondary
-import com.phonedoctor.plus.data.CashifyClient
+import com.phonedoctor.plus.data.Api
+import com.phonedoctor.plus.data.CheckupStore
 import com.phonedoctor.plus.data.DeviceInfoReader
-import com.phonedoctor.plus.data.PriceQuote
+import com.phonedoctor.plus.data.PhysicalAssessmentStore
+import com.phonedoctor.plus.data.PriceCalculator
+import com.phonedoctor.plus.data.Quote
+import com.phonedoctor.plus.data.Session
 import com.phonedoctor.plus.ui.AppBottomBar
 import com.phonedoctor.plus.ui.Tab
 import kotlinx.coroutines.launch
@@ -80,9 +84,8 @@ fun PriceScreen(
 
     var model by remember { mutableStateOf(deviceModel.ifBlank { info.displayModel }) }
     var storage by remember { mutableStateOf<String?>(null) }
-    var pincode by remember { mutableStateOf("110001") }
     var loading by remember { mutableStateOf(false) }
-    var quote by remember { mutableStateOf<PriceQuote?>(null) }
+    var quote by remember { mutableStateOf<Quote?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun load() {
@@ -94,7 +97,17 @@ fun PriceScreen(
         loading = true
         scope.launch {
             try {
-                quote = CashifyClient.quote(context, model.trim(), storage, pincode.trim().ifBlank { null })
+                val session = Session.current(context)
+                CheckupStore.ensureLoaded(context)
+                val base = Api.baseQuote(session.serverUrl, session.token, model.trim(), storage)
+                val physical = PhysicalAssessmentStore.read(context)
+                quote = PriceCalculator.apply(
+                    base = base,
+                    ageMonths = physical?.ageMonths,
+                    failedTests = PriceCalculator.failedCount(),
+                    physicalNoAnswers = physical?.answers?.count { !it } ?: 0,
+                    modelMatch = physical?.modelMatch,
+                )
             } catch (e: Exception) {
                 error = e.message ?: "Could not fetch the price"
             } finally {
@@ -185,19 +198,6 @@ fun PriceScreen(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
-                Text("Pickup pincode", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = pincode,
-                    onValueChange = { pincode = it.filter { c -> c.isDigit() }.take(6); quote = null },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = priceFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = ::load,
                     enabled = !loading,
@@ -232,8 +232,8 @@ fun PriceScreen(
                 Text("How it works", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Spacer(Modifier.height(8.dp))
                 Step("1", "We detect your phone model and storage.")
-                Step("2", "Your live market resale value is calculated.")
-                Step("3", "Your offer is shown instantly — no haggling.")
+                Step("2", "The catalogue base price is adjusted for age, checkup failures and physical condition.")
+                Step("3", "Skipped or not-tested checks never reduce the offer. Final price is shown instantly.")
             }
 
             Spacer(Modifier.height(24.dp))
@@ -259,7 +259,7 @@ private fun StorageChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun OfferCard(quote: PriceQuote, onRefresh: () -> Unit) {
+private fun OfferCard(quote: Quote, onRefresh: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -297,12 +297,31 @@ private fun OfferCard(quote: PriceQuote, onRefresh: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(
                 buildString {
+                    quote.brand?.let { append(it).append(" ") }
                     append(quote.model)
                     quote.storage?.let { append(" • ").append(it) }
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
             )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Current price ₹${String.format(Locale.US, "%,d", quote.currentPrice)}  ·  Base after 2k/5k cut ₹${String.format(Locale.US, "%,d", quote.basePrice)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+            )
+            if (quote.deductions.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                quote.deductions.forEach { d ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                        Text(d.label, style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.weight(1f))
+                        Text("- ₹${String.format(Locale.US, "%,d", d.amount)}", style = MaterialTheme.typography.bodySmall, color = com.phonedoctor.plus.core.Red)
+                    }
+                }
+            }
+            quote.ageMonths?.let {
+                Text("Phone age: $it months", style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))
+            }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(

@@ -10,35 +10,91 @@ const ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
+function loadEnvFile(file) {
+  if (!fs.existsSync(file)) return;
+  for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const at = line.indexOf('=');
+    if (at < 1) continue;
+    const key = line.slice(0, at).trim();
+    const value = line.slice(at + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (process.env[key] == null) process.env[key] = value;
+  }
+}
+
+loadEnvFile(path.join(ROOT, '.env'));
+loadEnvFile(path.resolve(ROOT, '..', '..', '.env'));
+if (!process.env.IMEICHECK_API_KEY && process.env.key) process.env.IMEICHECK_API_KEY = process.env.key;
+
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
+const DEV_MODE = String(process.env.OTP_DEV_MODE || 'true') !== 'false';
+const EXPENSIVE_THRESHOLD = Number(process.env.EXPENSIVE_THRESHOLD || 20000);
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     phone TEXT NOT NULL UNIQUE,
+    email TEXT,
     created_at INTEGER NOT NULL,
     last_login INTEGER
   );
   CREATE TABLE IF NOT EXISTS otps (
-    phone TEXT PRIMARY KEY,
+    email TEXT PRIMARY KEY,
+    phone TEXT NOT NULL,
     hash TEXT NOT NULL,
     expires_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     sent_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS mobiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    brand TEXT NOT NULL,
+    model TEXT NOT NULL,
+    storage TEXT NOT NULL DEFAULT '',
+    launch_year INTEGER NOT NULL,
+    current_price INTEGER NOT NULL,
+    base_price INTEGER NOT NULL,
+    UNIQUE(brand, model, storage)
+  );
 `);
 
-const secretFile = path.join(DATA_DIR, 'jwt-secret.txt');
-if (!fs.existsSync(secretFile)) {
-  fs.writeFileSync(secretFile, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
+// Migration for databases created before email login.
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL'); } catch { /* ignore */ }
+
+function seedMobiles() {
+  const file = path.join(__dirname, 'mobiles-seed.json');
+  if (!fs.existsSync(file)) return;
+  const rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const exists = db.prepare('SELECT 1 FROM mobiles LIMIT 1').get();
+  if (exists) return;
+  const insert = db.prepare(`INSERT OR REPLACE INTO mobiles
+    (brand, model, storage, launch_year, current_price, base_price) VALUES (?, ?, ?, ?, ?, ?)`);
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const current = Number(r.currentPrice);
+      const cut = current < EXPENSIVE_THRESHOLD ? 2000 : 5000;
+      insert.run(r.brand, r.model, r.storage || '', Number(r.launchYear), current, Math.max(1000, current - cut));
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
+seedMobiles();
+
+const secretFile = path.join(DATA_DIR, 'jwt-secret.txt');
+if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
 const JWT_SECRET = process.env.JWT_SECRET || fs.readFileSync(secretFile, 'utf8').trim();
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-const DEV_MODE = String(process.env.OTP_DEV_MODE || 'true') !== 'false';
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -49,6 +105,7 @@ function signToken(user) {
   const payload = b64url(JSON.stringify({
     sub: user.id,
     phone: user.phone,
+    email: user.email || null,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   }));
@@ -82,8 +139,23 @@ function normalizePhone(input) {
   return null;
 }
 
-const hashOtp = (phone, otp) => crypto.createHash('sha256').update(`${phone}:${otp}:${JWT_SECRET}`).digest('hex');
+const DISPOSABLE_DOMAINS = new Set([
+  'mailinator.com', 'tempmail.com', '10minutemail.com', 'guerrillamail.com', 'yopmail.com',
+  'sharklasers.com', 'trashmail.com', 'getnada.com', 'dispostable.com', 'throwawaymail.com',
+]);
 
+function normalizeEmail(input) {
+  if (typeof input !== 'string') return null;
+  const email = input.trim().toLowerCase();
+  if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email)) return null;
+  const domain = email.split('@')[1];
+  if (DISPOSABLE_DOMAINS.has(domain)) return null;
+  return email;
+}
+
+const hashOtp = (email, otp) => crypto.createHash('sha256').update(`${email}:${otp}:${JWT_SECRET}`).digest('hex');
+
+// In-memory sliding-window limiter. Kept intentionally small; add Redis if running multiple instances.
 const buckets = new Map();
 function rateLimit(key, limit, windowMs) {
   const now = Date.now();
@@ -91,49 +163,124 @@ function rateLimit(key, limit, windowMs) {
   if (arr.length >= limit) return false;
   arr.push(now);
   buckets.set(key, arr);
+  if (buckets.size > 5000) {
+    for (const [k, v] of buckets) if (!v.some((t) => now - t < windowMs)) buckets.delete(k);
+  }
   return true;
 }
 
-async function sendSms(phone, otp) {
-  const msg = `Your Phone Doctor verification code is ${otp}. Valid for 5 minutes.`;
+async function sendEmail(email, otp) {
+  const subject = 'Your Phone Doctor verification code';
+  const text = `Your Phone Doctor verification code is ${otp}. It is valid for 5 minutes. If you did not request this, ignore this email.`;
   try {
-    if (process.env.MSG91_AUTHKEY && process.env.MSG91_SENDER) {
-      const res = await fetch('https://control.msg91.com/api/v5/flow/', {
+    if (process.env.RESEND_API_KEY) {
+      const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: {
-          authkey: process.env.MSG91_AUTHKEY,
-          'Content-Type': 'application/json',
-        },
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          template_id: process.env.MSG91_TEMPLATE_ID,
-          recipients: [{ mobiles: phone.replace('+', ''), otp }],
+          from: process.env.MAIL_FROM || 'Phone Doctor <onboarding@resend.dev>',
+          to: [email],
+          subject,
+          text,
         }),
+        signal: AbortSignal.timeout(15000),
       });
       return res.ok;
     }
-    if (process.env.FAST2SMS_KEY) {
-      const digits = phone.replace('+', '');
-      const url = `https://www.fast2sms.com/dev/bulkV2?authorization=${encodeURIComponent(process.env.FAST2SMS_KEY)}&route=otp&variables_values=${otp}&flash=0&numbers=${encodeURIComponent(digits.slice(-10))}`;
-      const res = await fetch(url);
-      return res.ok;
-    }
-    if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM) {
-      const body = new URLSearchParams({ To: phone, From: process.env.TWILIO_FROM, Body: msg });
-      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+    if (process.env.SENDGRID_API_KEY) {
+      const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
         method: 'POST',
-        headers: {
-          Authorization: 'Basic ' + Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64'),
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body,
+        headers: { Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          personalizations: [{ to: [{ email }] }],
+          from: { email: process.env.MAIL_FROM || 'noreply@example.com' },
+          subject,
+          content: [{ type: 'text/plain', value: text }],
+        }),
+        signal: AbortSignal.timeout(15000),
       });
       return res.ok;
     }
   } catch (e) {
-    console.error('[sms] provider error:', e.message);
+    console.error('[email] provider error:', e.message);
   }
   return false;
 }
+
+function isProviderConfigured() {
+  return Boolean(process.env.RESEND_API_KEY || process.env.SENDGRID_API_KEY);
+}
+
+/* ---------------- Mobile catalogue + pricing ---------------- */
+
+function tokens(value) {
+  return String(value || '').toLowerCase().replaceAll('+', ' plus ')
+    .replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+}
+
+function findMobile(model, storage) {
+  const q = tokens(model);
+  if (!q.length) return null;
+  const storageToken = String(storage || '').match(/(\d+)/)?.[1] || null;
+  const rows = db.prepare('SELECT * FROM mobiles').all();
+  let best = null;
+  for (const row of rows) {
+    const nameTokens = tokens(`${row.brand} ${row.model}`);
+    const slugTokens = tokens(row.model);
+    const haystack = new Set(nameTokens);
+    if (!q.every((t) => haystack.has(t) || (t.length > 1 && slugTokens.some((s) => s.includes(t))))) continue;
+    if (storageToken && row.storage && !row.storage.startsWith(storageToken)) continue;
+    const extra = nameTokens.filter((t) => !q.includes(t)).length;
+    const score = extra + (storageToken && row.storage.startsWith(storageToken) ? -2 : 0);
+    if (!best || score < best.score) best = { row, score };
+  }
+  return best?.row || null;
+}
+
+/* ---------------- IMEI lookup ---------------- */
+
+function isValidImei(imei) {
+  if (!/^\d{15}$/.test(imei)) return false;
+  const sum = [...imei].reverse().reduce((total, char, index) => {
+    let digit = Number(char);
+    if (index % 2 === 1) { digit *= 2; if (digit > 9) digit -= 9; }
+    return total + digit;
+  }, 0);
+  return sum % 10 === 0;
+}
+
+function normalizeModel(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+async function lookupImeiModel(imei, detectedModel, detectedManufacturer) {
+  const key = process.env.IMEICHECK_API_KEY || '';
+  if (!key) throw new Error('IMEI lookup is not configured on the server');
+  const endpoint = process.env.IMEICHECK_ENDPOINT || 'https://alpha.imeicheck.com/api/free_with_key/modelBrandName';
+  const url = new URL(endpoint);
+  url.searchParams.set('key', key);
+  url.searchParams.set('imei', imei);
+  url.searchParams.set('format', 'json');
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`IMEI provider HTTP ${response.status}`);
+  const data = await response.json();
+  const brand = String(data?.object?.brand || data?.brand || '');
+  const modelCode = String(data?.object?.model || data?.model || '');
+  const modelName = String(data?.object?.name || data?.name || '');
+  const device = normalizeModel(detectedModel);
+  const providerModels = [modelCode, modelName].map(normalizeModel).filter((value) => value.length >= 4);
+  if (!device || !providerModels.length) return 'unknown';
+  const modelMatches = providerModels.some((candidate) => candidate === device ||
+    (candidate.length >= 5 && device.includes(candidate)) || (device.length >= 5 && candidate.includes(device)));
+  const detectedBrand = normalizeModel(detectedManufacturer);
+  const providerBrand = normalizeModel(brand);
+  const brandMatches = !detectedBrand || !providerBrand || detectedBrand === providerBrand ||
+    detectedBrand.includes(providerBrand) || providerBrand.includes(detectedBrand);
+  return modelMatches && brandMatches ? 'match' : 'mismatch';
+}
+
+/* ---------------- HTTP helpers ---------------- */
 
 function json(res, status, obj) {
   const body = JSON.stringify(obj);
@@ -144,6 +291,8 @@ function json(res, status, obj) {
     'Access-Control-Allow-Headers': 'content-type, authorization',
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(body);
 }
@@ -154,7 +303,7 @@ async function readJson(req) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > 64 * 1024) {
+      if (size > 32 * 1024) {
         reject(new Error('body too large'));
         req.destroy();
         return;
@@ -181,7 +330,11 @@ function authUser(req) {
   if (!h.startsWith('Bearer ')) return null;
   const claims = verifyToken(h.slice(7));
   if (!claims) return null;
-  return db.prepare('SELECT id, phone, created_at, last_login FROM users WHERE id = ?').get(claims.sub) || null;
+  return db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE id = ?').get(claims.sub) || null;
+}
+
+function cleanText(value, max) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f]/g, '').trim().slice(0, max) : '';
 }
 
 const server = http.createServer(async (req, res) => {
@@ -192,112 +345,162 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (route === 'GET /health') {
-      return json(res, 200, { ok: true, service: 'phone-doctor-auth', devMode: DEV_MODE, time: Date.now() });
+      return json(res, 200, { ok: true, service: 'phone-doctor', devMode: DEV_MODE, time: Date.now() });
+    }
+
+    if (route === 'GET /api/models') {
+      const q = cleanText(url.searchParams.get('q') || '', 80).toLowerCase();
+      const rows = db.prepare('SELECT brand, model, storage, launch_year, current_price, base_price FROM mobiles ORDER BY brand, model').all();
+      const filtered = q ? rows.filter((r) => `${r.brand} ${r.model} ${r.storage}`.toLowerCase().includes(q)) : rows;
+      return json(res, 200, { items: filtered.slice(0, 50) });
+    }
+
+    if (route === 'GET /api/price') {
+      const user = authUser(req);
+      if (!user && !DEV_MODE) return json(res, 401, { message: 'Sign in to get a price' });
+      const caller = user?.id || clientIp(req);
+      if (!rateLimit(`price:${caller}`, 60, 60 * 60 * 1000)) {
+        return json(res, 429, { message: 'Too many price requests. Try again later.' });
+      }
+      const model = cleanText(url.searchParams.get('model'), 120);
+      const storage = cleanText(url.searchParams.get('storage'), 20);
+      if (!model) return json(res, 400, { message: 'Enter a device model' });
+      const mobile = findMobile(model, storage);
+      if (!mobile) return json(res, 404, { message: 'Model not found in our catalogue' });
+      return json(res, 200, {
+        model: mobile.model,
+        brand: mobile.brand,
+        storage: mobile.storage || null,
+        launchYear: mobile.launch_year,
+        currentPrice: mobile.current_price,
+        basePrice: mobile.base_price,
+        source: 'catalogue',
+        updatedAt: Date.now(),
+      });
+    }
+
+    if (route === 'POST /api/imei/lookup') {
+      const user = authUser(req);
+      if (!user && !DEV_MODE) return json(res, 401, { message: 'Unauthorized' });
+      const { imei, detectedModel, detectedManufacturer } = await readJson(req);
+      if (!isValidImei(String(imei || ''))) return json(res, 400, { message: 'Enter a valid 15-digit IMEI' });
+      if (typeof detectedModel !== 'string' || !detectedModel.trim()) {
+        return json(res, 400, { message: 'Detected phone model is required for comparison' });
+      }
+      if (!rateLimit(`imei:${user?.id || clientIp(req)}`, 12, 60 * 60 * 1000)) {
+        return json(res, 429, { message: 'Too many IMEI checks. Try again later.' });
+      }
+      try {
+        const modelMatch = await lookupImeiModel(
+          String(imei), cleanText(detectedModel, 120), cleanText(detectedManufacturer, 80),
+        );
+        // Do not store or log the entered IMEI or the provider's raw response.
+        return json(res, 200, { modelMatch });
+      } catch {
+        console.error('[imei] provider lookup failed');
+        return json(res, 502, { message: 'IMEI model lookup unavailable' });
+      }
     }
 
     if (route === 'POST /api/auth/request-otp') {
-      const { phone } = await readJson(req);
-      const normalized = normalizePhone(phone);
-      if (!normalized) return json(res, 400, { message: 'Enter a valid mobile number' });
+      const body = await readJson(req);
+      const phone = normalizePhone(body.phone);
+      const email = normalizeEmail(body.email);
+      if (!phone) return json(res, 400, { message: 'Enter a valid mobile number' });
+      if (!email) return json(res, 400, { message: 'Enter a valid email address (disposable emails are not allowed)' });
 
-      if (!rateLimit(`phone:${normalized}`, 5, 60 * 60 * 1000)) {
-        return json(res, 429, { message: 'Too many OTP requests. Try again later.' });
+      const ip = clientIp(req);
+      if (!rateLimit(`otp:email:${email}`, 5, 60 * 60 * 1000)) {
+        return json(res, 429, { message: 'Too many OTP requests for this email. Try again later.' });
       }
-      if (!rateLimit(`ip:${clientIp(req)}`, 25, 60 * 60 * 1000)) {
+      if (!rateLimit(`otp:phone:${phone}`, 5, 60 * 60 * 1000)) {
+        return json(res, 429, { message: 'Too many OTP requests for this number. Try again later.' });
+      }
+      if (!rateLimit(`otp:ip:${ip}`, 20, 60 * 60 * 1000)) {
         return json(res, 429, { message: 'Too many requests from this network.' });
       }
-
-      const existing = db.prepare('SELECT sent_at FROM otps WHERE phone = ?').get(normalized);
-      if (existing && Date.now() - existing.sent_at < 25 * 1000) {
+      const existing = db.prepare('SELECT sent_at FROM otps WHERE email = ?').get(email);
+      if (existing && Date.now() - existing.sent_at < 30 * 1000) {
         return json(res, 429, { message: 'Please wait a few seconds before requesting another OTP.' });
+      }
+      if (!DEV_MODE && !isProviderConfigured()) {
+        return json(res, 503, { message: 'Email delivery is not configured on the server' });
       }
 
       const otp = String(crypto.randomInt(100000, 1000000));
       const now = Date.now();
-      db.prepare(`
-        INSERT INTO otps (phone, hash, expires_at, attempts, sent_at)
-        VALUES (?, ?, ?, 0, ?)
-        ON CONFLICT(phone) DO UPDATE SET hash=excluded.hash, expires_at=excluded.expires_at, attempts=0, sent_at=excluded.sent_at
-      `).run(normalized, hashOtp(normalized, otp), now + 5 * 60 * 1000, now);
-
-      const sent = await sendSms(normalized, otp);
-      const providerConfigured = Boolean(
-        (process.env.MSG91_AUTHKEY && process.env.MSG91_SENDER) ||
-        process.env.FAST2SMS_KEY ||
-        (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM)
-      );
-
-      if (!providerConfigured) {
-        console.log(`[otp] ${normalized} -> ${otp} (dev mode, no SMS provider configured)`);
-      }
-
+      db.prepare(`INSERT INTO otps (email, phone, hash, expires_at, attempts, sent_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+        ON CONFLICT(email) DO UPDATE SET phone=excluded.phone, hash=excluded.hash,
+          expires_at=excluded.expires_at, attempts=0, sent_at=excluded.sent_at`)
+        .run(email, phone, hashOtp(email, otp), now + 5 * 60 * 1000, now);
+      const sent = await sendEmail(email, otp);
+      if (!isProviderConfigured()) console.log(`[otp] ${email} -> ${otp} (dev mode)`);
       return json(res, 200, {
-        sent: providerConfigured ? sent : true,
-        devOtp: DEV_MODE && !providerConfigured ? otp : undefined,
-        message: providerConfigured && !sent ? 'Could not send SMS. Try again.' : 'OTP sent',
+        sent: isProviderConfigured() ? sent : true,
+        devOtp: DEV_MODE && !isProviderConfigured() ? otp : undefined,
+        message: isProviderConfigured() && !sent ? 'Could not send email. Try again.' : 'OTP sent to email',
       });
     }
 
     if (route === 'POST /api/auth/verify-otp') {
-      const { phone, otp } = await readJson(req);
-      const normalized = normalizePhone(phone);
-      if (!normalized) return json(res, 400, { message: 'Enter a valid mobile number' });
-      if (typeof otp !== 'string' || !/^\d{6}$/.test(otp.trim())) {
-        return json(res, 400, { message: 'Enter the 6-digit code' });
-      }
-
-      if (!rateLimit(`verify:${normalized}`, 10, 15 * 60 * 1000)) {
+      const body = await readJson(req);
+      const phone = normalizePhone(body.phone);
+      const email = normalizeEmail(body.email);
+      const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+      if (!phone) return json(res, 400, { message: 'Enter a valid mobile number' });
+      if (!email) return json(res, 400, { message: 'Enter a valid email address' });
+      if (!/^\d{6}$/.test(otp)) return json(res, 400, { message: 'Enter the 6-digit code' });
+      if (!rateLimit(`verify:email:${email}`, 10, 15 * 60 * 1000) || !rateLimit(`verify:ip:${clientIp(req)}`, 40, 15 * 60 * 1000)) {
         return json(res, 429, { message: 'Too many attempts. Try again later.' });
       }
-
-      const row = db.prepare('SELECT * FROM otps WHERE phone = ?').get(normalized);
-      if (!row) return json(res, 400, { message: 'Request a new OTP' });
+      const row = db.prepare('SELECT * FROM otps WHERE email = ?').get(email);
+      if (!row || row.phone !== phone) return json(res, 400, { message: 'Request a new OTP' });
       if (row.expires_at < Date.now()) {
-        db.prepare('DELETE FROM otps WHERE phone = ?').run(normalized);
+        db.prepare('DELETE FROM otps WHERE email = ?').run(email);
         return json(res, 400, { message: 'OTP expired. Request a new one.' });
       }
       if (row.attempts >= 5) {
-        db.prepare('DELETE FROM otps WHERE phone = ?').run(normalized);
+        db.prepare('DELETE FROM otps WHERE email = ?').run(email);
         return json(res, 429, { message: 'Too many wrong attempts. Request a new OTP.' });
       }
-
-      const given = hashOtp(normalized, otp.trim());
+      const given = hashOtp(email, otp);
       const ok = crypto.timingSafeEqual(Buffer.from(given), Buffer.from(row.hash));
       if (!ok) {
-        db.prepare('UPDATE otps SET attempts = attempts + 1 WHERE phone = ?').run(normalized);
+        db.prepare('UPDATE otps SET attempts = attempts + 1 WHERE email = ?').run(email);
         return json(res, 400, { message: 'Incorrect OTP' });
       }
-
-      db.prepare('DELETE FROM otps WHERE phone = ?').run(normalized);
+      db.prepare('DELETE FROM otps WHERE email = ?').run(email);
       const now = Date.now();
-      let user = db.prepare('SELECT id, phone, created_at, last_login FROM users WHERE phone = ?').get(normalized);
+      let user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
+      if (!user) user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE phone = ?').get(phone);
       if (!user) {
-        db.prepare('INSERT INTO users (phone, created_at) VALUES (?, ?)').run(normalized, now);
-        user = db.prepare('SELECT id, phone, created_at, last_login FROM users WHERE phone = ?').get(normalized);
+        db.prepare('INSERT INTO users (phone, email, created_at) VALUES (?, ?, ?)').run(phone, email, now);
+        user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
       } else {
-        db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(now, user.id);
+        db.prepare('UPDATE users SET phone = ?, email = ?, last_login = ? WHERE id = ?').run(phone, email, now, user.id);
+        user = { ...user, phone, email, last_login: now };
       }
-
       return json(res, 200, {
         token: signToken(user),
-        user: { id: user.id, phone: user.phone },
+        user: { id: user.id, phone: user.phone, email: user.email },
       });
     }
 
     if (route === 'GET /api/me') {
       const user = authUser(req);
       if (!user) return json(res, 401, { message: 'Unauthorized' });
-      return json(res, 200, { id: user.id, phone: user.phone, createdAt: user.created_at });
+      return json(res, 200, { id: user.id, phone: user.phone, email: user.email, createdAt: user.created_at });
     }
 
     return json(res, 404, { message: 'Not found' });
   } catch (e) {
-    console.error('[error]', e);
+    console.error('[error]', e.message);
     return json(res, 500, { message: 'Server error' });
   }
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Phone Doctor auth server on http://${HOST}:${PORT}`);
-  console.log(`Dev OTP mode: ${DEV_MODE ? 'ON (OTP printed in console / returned when no SMS provider)' : 'OFF'}`);
+  console.log(`Phone Doctor server on http://${HOST}:${PORT}`);
+  console.log(`OTP dev mode: ${DEV_MODE ? 'ON' : 'OFF'} · email provider: ${isProviderConfigured() ? 'configured' : 'not configured'}`);
 });
