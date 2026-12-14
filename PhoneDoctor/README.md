@@ -47,6 +47,7 @@ returned in the API response. For production set `OTP_DEV_MODE=false`.
 ### APIs
 
 - `GET /health`
+- Contacts database: `contacts(phone,email,created_at,last_seen,last_otp_at,verified_at)` records every OTP request (and marks verified after success); verified accounts are also in `users`.
 - `POST /api/auth/request-otp` and `POST /api/auth/verify-otp` — login uses mobile + email; OTP is sent to email and both are stored in the server user database.
 - `GET /api/models?q=...` — search the seeded mobile catalogue.
 - `GET /api/price?model=...&storage=...` — returns the catalogue current price and base price only

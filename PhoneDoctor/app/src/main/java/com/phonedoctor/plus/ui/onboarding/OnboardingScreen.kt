@@ -129,9 +129,11 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "All tests run locally on this device. Results are stored on the phone. " +
-                        "The resale offer is an indicative value for a device in working condition and " +
-                        "may change after physical inspection. Do not use the app while driving or in " +
-                        "unsafe conditions. By continuing you confirm you are allowed to test this device.",
+                        "Your mobile number and email address are sent to and stored on the Phone Doctor server " +
+                        "for account login, service messages and offers/updates. The resale offer is an indicative " +
+                        "value for a device in working condition and may change after physical inspection. " +
+                        "Do not use the app while driving or in unsafe conditions. By continuing you confirm you " +
+                        "are allowed to test this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -154,7 +156,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 )
                 Spacer(Modifier.size(10.dp))
                 Text(
-                    "I agree to the terms and allow the permissions above",
+                    "I accept the Terms & Conditions and Privacy Policy, and allow the permissions above",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary,
                 )

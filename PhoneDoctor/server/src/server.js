@@ -51,6 +51,16 @@ db.exec(`
     attempts INTEGER NOT NULL DEFAULT 0,
     sent_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone TEXT NOT NULL,
+    email TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    last_otp_at INTEGER,
+    verified_at INTEGER,
+    UNIQUE(phone, email)
+  );
   CREATE TABLE IF NOT EXISTS mobiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     brand TEXT NOT NULL,
@@ -429,6 +439,10 @@ const server = http.createServer(async (req, res) => {
 
       const otp = String(crypto.randomInt(100000, 1000000));
       const now = Date.now();
+      db.prepare(`INSERT INTO contacts (phone, email, created_at, last_seen, last_otp_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(phone, email) DO UPDATE SET last_seen=excluded.last_seen, last_otp_at=excluded.last_otp_at`)
+        .run(phone, email, now, now, now);
       db.prepare(`INSERT INTO otps (email, phone, hash, expires_at, attempts, sent_at)
         VALUES (?, ?, ?, ?, 0, ?)
         ON CONFLICT(email) DO UPDATE SET phone=excluded.phone, hash=excluded.hash,
@@ -472,6 +486,8 @@ const server = http.createServer(async (req, res) => {
       }
       db.prepare('DELETE FROM otps WHERE email = ?').run(email);
       const now = Date.now();
+      db.prepare(`UPDATE contacts SET verified_at = COALESCE(verified_at, ?), last_seen = ? WHERE phone = ? AND email = ?`)
+        .run(now, now, phone, email);
       let user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
       if (!user) user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE phone = ?').get(phone);
       if (!user) {
