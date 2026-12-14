@@ -190,6 +190,8 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
     var phase by remember { mutableIntStateOf(0) }
     val cleared = remember { mutableStateMapOf<Int, Boolean>() }
     var maxPointers by remember { mutableIntStateOf(0) }
+    var done by remember { mutableStateOf(false) }
+    var secondsRemaining by remember { mutableIntStateOf(25) }
 
     val dots = remember(phase) {
         val random = Random(phase * 7919L + System.currentTimeMillis() / 3000)
@@ -204,16 +206,28 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
         list
     }
 
-    LaunchedEffect(phase, cleared.size) {
-        if (cleared.size == dots.size) {
+    LaunchedEffect(phase, cleared.size, maxPointers) {
+        if (!done && cleared.size == dots.size) {
             if (phase == 0 && maxPointers >= 2) {
                 delay(500)
                 phase = 1
                 cleared.clear()
                 maxPointers = 0
             } else if (phase == 1 && maxPointers >= 4) {
+                done = true
                 onAutoResult(1, "4 simultaneous touch points detected")
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (secondsRemaining > 0 && !done) {
+            delay(1000)
+            secondsRemaining--
+        }
+        if (!done) {
+            done = true
+            onAutoResult(0, "Four simultaneous touches required; maximum detected was $maxPointers")
         }
     }
 
@@ -221,10 +235,11 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
         Modifier
             .fillMaxSize()
             .background(Color(0xFFF4F6F8))
-            .pointerInput(phase) {
+            .pointerInput(phase, done) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (done) continue
                         val pressed = event.changes.count { it.pressed }
                         if (pressed > maxPointers) maxPointers = pressed
                         event.changes.filter { it.pressed }.forEach { change ->
@@ -254,13 +269,13 @@ private fun MultiTouchTest(onAutoResult: (Int, String) -> Unit) {
             }
         }
         Text(
-            "Touch the appearing circles at the same time.",
+            if (phase == 0) "Touch 2 circles together" else "Touch all 4 circles together",
             color = Color(0xFF446D8C),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
         )
         Text(
-            "${dots.size - cleared.size}",
+            "${secondsRemaining}s · ${dots.size - cleared.size} left",
             color = Color(0xFF4F829F),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
@@ -277,8 +292,12 @@ private fun DeadZoneTest(onAutoResult: (Int, String) -> Unit) {
     var done by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        while (seconds > 0) { delay(1000); seconds-- }
-        if (!done && cleared.size == cols * rows) { done = true; onAutoResult(1, "Whole touch panel responded") }
+        while (seconds > 0 && !done) { delay(1000); seconds-- }
+        if (!done) {
+            done = true
+            if (cleared.size == cols * rows) onAutoResult(1, "Whole touch panel responded")
+            else onAutoResult(0, "Touch screen timed out with ${cols * rows - cleared.size} tiles uncleared")
+        }
     }
     LaunchedEffect(cleared.size) {
         if (seconds == 0 && !done && cleared.size == cols * rows) { done = true; onAutoResult(1, "Whole touch panel responded") }
@@ -347,28 +366,53 @@ private fun DeadZoneTest(onAutoResult: (Int, String) -> Unit) {
 private fun DisplayTest(onAutoResult: (Int, String) -> Unit) {
     val colors = listOf(Color.White, Color.Red, Color.Green, Color.Blue, Color.Black)
     var index by remember { mutableIntStateOf(0) }
+    var confirmed by remember { mutableStateOf(false) }
+    var completed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(index) {
-        if (index > colors.lastIndex) {
-            delay(600)
-            onAutoResult(1, "Full display cycled")
+    LaunchedEffect(index, confirmed) {
+        if (index > colors.lastIndex && !confirmed) {
+            delay(15_000)
+            if (!confirmed && !completed) {
+                completed = true
+                onAutoResult(0, "Display confirmation timed out")
+            }
         }
     }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(colors[index.coerceAtMost(colors.lastIndex)])
-            .pointerInput(index) {
-                detectTapGestures { index++ }
+            .background(if (index <= colors.lastIndex) colors[index] else Surface1)
+            .pointerInput(index, completed) {
+                if (index <= colors.lastIndex && !completed) {
+                    detectTapGestures { index = (index + 1).coerceAtMost(colors.size) }
+                }
             },
     ) {
-        Text(
-            if (index <= colors.lastIndex) "Tap to change colour • ${index + 1}/${colors.size}"
-            else "All colours shown",
-            color = if (index == 0 || index == 4 || index > colors.lastIndex) Color.Gray else Color.White,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
-        )
+        if (index <= colors.lastIndex) {
+            Text(
+                "Tap to change colour • ${index + 1}/${colors.size}",
+                color = if (index == 0 || index == 4) Color.Gray else Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+            )
+        } else {
+            Column(
+                Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Could you see all colours clearly?", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = {
+                        if (!completed) { completed = true; confirmed = true; onAutoResult(0, "User reported a display issue") }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("No") }
+                    Button(onClick = {
+                        if (!completed) { completed = true; confirmed = true; onAutoResult(1, "User confirmed all display colours") }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("Yes") }
+                }
+                Text("Choose within 15 seconds", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

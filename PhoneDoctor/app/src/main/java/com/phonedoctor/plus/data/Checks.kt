@@ -93,6 +93,11 @@ object CheckupStore {
         persist(context)
     }
 
+    fun clear(context: Context, id: Int) {
+        results.remove(id)
+        persist(context)
+    }
+
     fun reset(context: Context) {
         results.clear()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()

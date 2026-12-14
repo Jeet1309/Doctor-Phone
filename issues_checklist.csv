@@ -36,3 +36,7 @@ Issue,Verification
 35. Touch screen swipes not registering on emulator (last test run),
 36. Accelerometer dots too small / hard to see; sensitivity wrong,
 37. Connector test checks charging state instead of USB attach/detach,
+38. Timed input test expiry must fail; Back before expiry must be Not tested/Skipped,
+39. Display test must ask Yes/No after color cycle and fail if unanswered,
+40. Multitouch must fail on timeout with the maximum simultaneous touch count,
+41. IMEI lookup/report should show only whether the model matches,

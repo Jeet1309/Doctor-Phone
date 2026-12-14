@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -102,7 +103,15 @@ class TestHostActivity : FragmentActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 4321) finish()
+        if (requestCode == 4321) {
+            val id = intent.getIntExtra(EXTRA_ID, -1)
+            val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
+            if (id >= 0 && CheckupStore.result(id) == -1 && auto) {
+                CheckupStore.set(this, id, 2, "User backed out - not tested")
+            }
+            setResult(RESULT_OK)
+            finish()
+        }
     }
 
 
@@ -182,6 +191,12 @@ private fun TestScreen(
         }
         onDispose { host?.onHomeDetected = null; host?.onVolumeDetected = null }
     }
+
+    BackHandler {
+        if (autoResult == null && bigResult == null) {
+            if (auto) onResult(2, "User backed out - not tested") else onClose()
+        }
+    }
     LaunchedEffect(bigResult) {
         val r = bigResult ?: return@LaunchedEffect
         kotlinx.coroutines.delay(if (auto) 2000 else 2600)
@@ -202,21 +217,32 @@ private fun TestScreen(
         }
     }
 
-    LaunchedEffect(auto) {
-        if (auto) {
-            val t = title.lowercase()
-            val wait = when {
-                t.contains("volume") || t.contains("nfc") -> 12_000L
-                t.contains("wi-fi") || t.contains("wifi") -> 20_000L
-                t.contains("touch") || t.contains("display") -> 22_000L
-                t.contains("camera") || t.contains("flash") -> 35_000L
-                t.contains("gps") || t.contains("location") -> 45_000L
-                t.contains("storage") || t.contains("cpu") || t.contains("memory") -> 90_000L
-                t.contains("speaker") || t.contains("receiver") || t.contains("microphone") -> 35_000L
-                else -> 30_000L
-            }
-            kotlinx.coroutines.delay(wait)
-            if (autoResult == null) onResult(2, "Skipped - no response")
+    val testTimeoutSeconds = remember(title) {
+        val t = title.lowercase()
+        when {
+            t.contains("volume") || t.contains("nfc") -> 12
+            t.contains("wi-fi") || t.contains("wifi") -> 25
+            t.contains("touch screen") -> 11
+            t.contains("display") -> 25
+            t.contains("multitouch") -> 27
+            t.contains("camera") || t.contains("flash") -> 40
+            t.contains("gps") || t.contains("location") -> 60
+            t.contains("storage") || t.contains("cpu") || t.contains("memory") -> 120
+            t.contains("speaker") || t.contains("receiver") || t.contains("microphone") -> 35
+            t.contains("accelerometer") || t.contains("gyroscope") || t.contains("proximity") -> 40
+            else -> 30
+        }
+    }
+    var secondsRemaining by remember(title) { mutableStateOf(testTimeoutSeconds) }
+    LaunchedEffect(title) {
+        while (secondsRemaining > 0 && autoResult == null && bigResult == null) {
+            kotlinx.coroutines.delay(1000)
+            secondsRemaining--
+        }
+        if (autoResult == null && bigResult == null) {
+            val isLocation = title.lowercase().let { it.contains("gps") || it.contains("location") }
+            autoDetail = if (isLocation) "Location was not confirmed before timeout" else "Timed out before the required test action was completed"
+            if (auto) autoResult = if (isLocation) 2 else 0 else bigResult = if (isLocation) 2 else 0
         }
     }
 
@@ -229,13 +255,15 @@ private fun TestScreen(
                 else -> null
             }
             if (target != null) {
-                context.startActivity(
+                CheckupStore.clear(context, item.id)
+                host?.startActivityForResult(
                     Intent(context, target)
+                        .putExtra(TestHostActivity.EXTRA_ID, item.id)
                         .putExtra("check_id", item.id)
                         .putExtra("front", t.contains("front"))
-                        .putExtra("mode", if (t.contains("flash")) "flash" else "photo")
+                        .putExtra("mode", if (t.contains("flash")) "flash" else "photo"),
+                    4321,
                 )
-                onResult(2, "Started - awaiting result")
             }
         }
     }
@@ -306,9 +334,12 @@ private fun TestScreen(
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ResultButton("Fail", Red, Modifier.weight(1f)) { onResult(0, autoDetail) }
-                        ResultButton("Skip", Surface1, Modifier.weight(1f), contentColor = TextSecondary) { onResult(2, autoDetail) }
-                        ResultButton("Pass", Green, Modifier.weight(1f), contentColor = Color.White) { onResult(1, autoDetail) }
+                        ResultButton("Fail", Red, Modifier.weight(1f)) { bigDetail = autoDetail; bigResult = 0 }
+                        ResultButton("Skip", Surface1, Modifier.weight(1f), contentColor = TextSecondary) {
+                            CheckupStore.set(context, item.id, 2, "User selected skip")
+                            onClose()
+                        }
+                        ResultButton("Pass", Green, Modifier.weight(1f), contentColor = Color.White) { bigDetail = autoDetail; bigResult = 1 }
                     }
                 }
             }
@@ -330,6 +361,26 @@ private fun TestScreen(
                     autoDetail = detail
                 },
             )
+            if (autoResult == null && bigResult == null &&
+                !title.lowercase().contains("touch screen") &&
+                !title.lowercase().contains("display") &&
+                !title.lowercase().contains("multitouch") &&
+                !title.lowercase().contains("gps") &&
+                !title.lowercase().contains("location") &&
+                !title.lowercase().contains("camera") &&
+                !title.lowercase().contains("flash")
+            ) {
+                Text(
+                    "${secondsRemaining}s",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Surface1.copy(alpha = 0.88f))
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                )
+            }
             bigResult?.let { r ->
                 val ok = r == 1
                 Box(

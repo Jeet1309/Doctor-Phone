@@ -154,20 +154,18 @@ fun ReportScreen(
                         Text("Not completed", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     } else {
                         Text(
-                            "IMEI •••••••••••${physical.imeiLastFour} · checksum ${if (physical.imeiChecksumValid) "valid" else "invalid"}",
+                            when (physical.modelMatch) {
+                                true -> "IMEI model match: Yes"
+                                false -> "IMEI model match: No"
+                                null -> "IMEI model match: Unable to verify"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (physical.imeiChecksumValid) Green else com.phonedoctor.plus.core.Red,
+                            color = when (physical.modelMatch) {
+                                true -> Green
+                                false -> com.phonedoctor.plus.core.Red
+                                null -> TextSecondary
+                            },
                         )
-                        if (physical.lookupModel.isNotBlank() || physical.lookupBrand.isNotBlank()) {
-                            Text(
-                                "TAC lookup: " + listOf(physical.lookupBrand, physical.lookupModel).filter { it.isNotBlank() }.joinToString(" ") +
-                                    (if (physical.lookupSource.isNotBlank()) " (${physical.lookupSource})" else ""),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary,
-                            )
-                        } else {
-                            Text("TAC lookup: not performed", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        }
                         Spacer(Modifier.height(8.dp))
                         PhysicalAssessmentStore.questions.forEachIndexed { index, question ->
                             Row(

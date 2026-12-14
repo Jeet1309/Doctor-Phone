@@ -100,6 +100,7 @@ fun CheckupScreen(
             seq = seq.drop(1)
             currentId = id
             awaiting = true
+            CheckupStore.clear(context, id)
             launcher.launch(intentFor(id, true))
         }
     }
@@ -108,8 +109,9 @@ fun CheckupScreen(
     androidx.compose.runtime.DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && SingleRun.id != -1) {
+                val result = CheckupStore.result(SingleRun.id)
                 SingleRun.id = -1
-                onReport()
+                if (result != -1) onReport()
             }
         }
         owner.lifecycle.addObserver(obs)
@@ -118,9 +120,9 @@ fun CheckupScreen(
 
     androidx.compose.runtime.LaunchedEffect(awaiting) {
         if (awaiting) {
-            delay(45_000)
+            delay(180_000)
             if (awaiting) {
-                CheckupStore.set(context, currentId, 2, "Skipped - no response")
+                CheckupStore.set(context, currentId, 0, "Test host timed out")
                 awaiting = false
                 if (seq.isEmpty()) showPhysical = true
             }
@@ -271,6 +273,7 @@ private fun CheckRow(item: CheckItem) {
             .clip(RoundedCornerShape(16.dp))
             .background(Surface1)
             .clickable(enabled = item.implemented) {
+                CheckupStore.clear(context, item.id)
                 SingleRun.id = item.id
                 context.startActivity(
                     Intent(context, TestHostActivity::class.java)

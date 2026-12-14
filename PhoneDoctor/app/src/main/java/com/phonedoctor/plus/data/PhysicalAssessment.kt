@@ -3,22 +3,16 @@ package com.phonedoctor.plus.data
 import android.content.Context
 
 data class PhysicalAssessmentRecord(
-    val imeiLastFour: String,
     val imeiChecksumValid: Boolean,
     val answers: List<Boolean>,
-    val lookupBrand: String = "",
-    val lookupModel: String = "",
-    val lookupSource: String = "",
+    val modelMatch: Boolean? = null,
 )
 
 object PhysicalAssessmentStore {
     private const val PREFS = "pd_physical_assessment"
-    private const val LAST_FOUR = "imei_last_four"
     private const val IMEI_VALID = "imei_checksum_valid"
     private const val ANSWER_PREFIX = "answer_"
-    private const val LOOKUP_BRAND = "lookup_brand"
-    private const val LOOKUP_MODEL = "lookup_model"
-    private const val LOOKUP_SOURCE = "lookup_source"
+    private const val MODEL_MATCH = "model_match"
 
     val questions = listOf(
         "Both SIM cards working?",
@@ -55,30 +49,33 @@ object PhysicalAssessmentStore {
 
     fun save(context: Context, imei: String, answers: List<Boolean>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
-            putString(LAST_FOUR, imei.takeLast(4))
             putBoolean(IMEI_VALID, isValidImei(imei))
             questions.indices.forEach { index -> putBoolean(ANSWER_PREFIX + index, answers[index]) }
         }.apply()
     }
 
-    fun saveLookup(context: Context, brand: String, model: String, source: String) {
+    fun saveLookup(context: Context, modelMatch: Boolean?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(LOOKUP_BRAND, brand)
-            .putString(LOOKUP_MODEL, model)
-            .putString(LOOKUP_SOURCE, source)
+            .putInt(MODEL_MATCH, when (modelMatch) { true -> 1; false -> 0; null -> -1 })
             .apply()
+    }
+
+    fun clearLookup(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(MODEL_MATCH).apply()
     }
 
     fun read(context: Context): PhysicalAssessmentRecord? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.contains(IMEI_VALID)) return null
         return PhysicalAssessmentRecord(
-            imeiLastFour = prefs.getString(LAST_FOUR, "") ?: "",
             imeiChecksumValid = prefs.getBoolean(IMEI_VALID, false),
             answers = questions.indices.map { prefs.getBoolean(ANSWER_PREFIX + it, false) },
-            lookupBrand = prefs.getString(LOOKUP_BRAND, "") ?: "",
-            lookupModel = prefs.getString(LOOKUP_MODEL, "") ?: "",
-            lookupSource = prefs.getString(LOOKUP_SOURCE, "") ?: "",
+            modelMatch = if (!prefs.contains(MODEL_MATCH)) null else when (prefs.getInt(MODEL_MATCH, -1)) {
+                1 -> true
+                0 -> false
+                else -> null
+            },
         )
     }
 }

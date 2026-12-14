@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.phonedoctor.plus.core.Bg
 import com.phonedoctor.plus.core.Blue
@@ -91,14 +92,24 @@ fun PhysicalAssessmentScreen(
         scope.launch {
             ImeiLookup.lookup(context, imei)
                 .onSuccess { r ->
-                    PhysicalAssessmentStore.saveLookup(context, r.brand, r.model, r.sourceHost)
-                    val detectedBrand = detected.manufacturer.lowercase()
-                    val mismatch = r.brand.isNotBlank() && detectedBrand.isNotBlank() &&
-                        !detectedBrand.contains(r.brand.lowercase()) && !r.brand.lowercase().contains(detectedBrand)
-                    lookupText = "TAC ${r.tac} · ${listOf(r.brand, r.model).filter { it.isNotBlank() }.joinToString(" ")}" +
-                        if (mismatch) " — differs from detected ${detected.manufacturer} ${detected.displayModel}" else " — matches detected model"
+                    fun normalize(value: String) = value.lowercase().filter(Char::isLetterOrDigit)
+                    val providerModels = r.model.split('·').map(::normalize).filter { it.length >= 4 }
+                    val detectedModels = listOf(detected.model, detected.displayModel).map(::normalize).filter { it.length >= 4 }
+                    val brand = normalize(r.brand)
+                    val detectedBrand = normalize(detected.manufacturer)
+                    val match = if (providerModels.isEmpty() || detectedModels.isEmpty()) null else
+                        providerModels.any { provider -> detectedModels.any { device ->
+                            provider == device || provider.contains(device) || device.contains(provider)
+                        } } && (brand.isBlank() || detectedBrand.isBlank() || brand == detectedBrand ||
+                            brand.contains(detectedBrand) || detectedBrand.contains(brand))
+                    PhysicalAssessmentStore.saveLookup(context, match)
+                    lookupText = when (match) {
+                        true -> "Model matches detected phone: Yes"
+                        false -> "Model matches detected phone: No"
+                        null -> "Model match could not be verified"
+                    }
                 }
-                .onFailure { lookupError = it.message ?: "Lookup failed" }
+                .onFailure { lookupError = "Lookup failed; check connection, API key or provider quota." }
             lookupBusy = false
         }
     }
@@ -154,7 +165,15 @@ fun PhysicalAssessmentScreen(
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = imei,
-                            onValueChange = { imei = it.filter(Char::isDigit).take(15) },
+                            onValueChange = {
+                                val value = it.filter(Char::isDigit).take(15)
+                                if (value != imei) {
+                                    imei = value
+                                    lookupText = null
+                                    lookupError = null
+                                    PhysicalAssessmentStore.clearLookup(context)
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             label = { Text("IMEI") },
@@ -193,7 +212,12 @@ fun PhysicalAssessmentScreen(
                             }
                             lookupText?.let {
                                 Spacer(Modifier.height(6.dp))
-                                Text(it, color = Green, style = MaterialTheme.typography.bodySmall)
+                                val color = when {
+                                    it.endsWith("Yes") -> Green
+                                    it.endsWith("No") -> Red
+                                    else -> TextSecondary
+                                }
+                                Text(it, color = color, style = MaterialTheme.typography.bodySmall)
                             }
                             lookupError?.let {
                                 Spacer(Modifier.height(6.dp))
@@ -241,6 +265,7 @@ fun PhysicalAssessmentScreen(
                         onValueChange = { apiKey = it },
                         label = { Text("API key") },
                         singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))

@@ -41,8 +41,9 @@ Emulator notes: AVD `WellnessPixel` (Pixel 7, x86_64, API 36) works only with `-
 ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\opencode\adb-run.ps1 -ArgsLine "..." -TimeoutMs N`.
 
 ## Test behaviour (current)
-- **Auto-run**: Checkup → "Run all tests". Sequential; failures never stop the run; unresponsive
-  tests are marked Skipped. Timeouts per type: Volume/NFC 12 s, Wi-Fi 20 s, Touch/Display 22 s,
+- **Auto-run**: Checkup → "Run all tests". Sequential; failures never stop the run. A required
+  interaction that times out is Failed; pressing Back before expiry is Not tested/Skipped. Timeouts per
+  type: Volume/NFC 12 s, Wi-Fi 25 s, Touch 10 s, Display confirmation 15 s, Multitouch 25 s,
   Camera/Flash 35 s, GPS 45 s, CPU/Memory/Storage 90 s, Audio 35 s, others 30 s.
 - **Result display**: PASS/FAIL overlay is shown on the page (green/red, 2 s auto-run, 2.6 s single test),
   then the next test / report opens.
@@ -50,9 +51,11 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
   Accelerometer, Gyroscope. All other tests keep system bars and insets.
 - **Volume**: detected via `dispatchKeyEvent` + `onKeyDown` + AudioManager/Settings volume-stream observer.
 - **Home**: `onUserLeaveHint`. **Power**: screen off/on receiver.
-- **Touch screen**: 10 s countdown (small bottom-corner), interpolated swipe clearing, auto-pass only if
-  all tiles cleared after 10 s; small FAIL chip bottom-left.
-- **Multitouch**: 2 points, then 4; pass requires 4 simultaneous pointers.
+- **Touch screen**: 10 s countdown (small bottom-corner), interpolated swipe clearing; at 10 s all tiles
+  cleared = pass, remaining tiles = fail; Back first = Not tested.
+- **Display**: shows all five colors, then asks the user to confirm; Yes passes, No or 15 s expiry fails.
+- **Multitouch**: 2 points, then 4; pass requires 4 simultaneous pointers. After 25 s without this, fails
+  and records the maximum simultaneous count detected.
 - **Audio** (speaker/receiver/earphone/mic): 4 rows — 300 / 2000 / 8000 / 12000 Hz with live ✓/✗;
   pass when ≥3 detected (matching the original, where 12 kHz often fails).
 - **Vibrator**: flat hard-surface instruction, pattern + microphone RMS check, ✓/✗.
@@ -60,8 +63,8 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - **Flash**: one shot with flash, one without, focus-aware (autofocus + settle), centre-crop brightness.
 - **Connector**: requires plug AND unplug of USB/charger (`ACTION_POWER_*` + USB attach/detach,
   receiver registered `RECEIVER_EXPORTED`; initial sticky charge state counts as plugged).
-- **GPS**: fullscreen map with pin, Signal/Speed/Altitude strip, red ✕ / green ✓; rejection or timeout
-  is stored as **Skipped**.
+- **GPS**: fullscreen map with pin, Signal/Speed/Altitude strip, red ✕ / green ✓; rejection, Back or
+  confirmation timeout is **Not tested/Skipped**.
 - **Accelerometer**: fullscreen ball game, 4 large targets, tilt-controlled ball, 20 % hit radius,
   four targets randomized per play; calibrated against the initial sensor baseline, reports live X/Y
   values, and only passes after the sensor range changes and all four targets are reached. Larger ball
@@ -76,13 +79,15 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
   certificate text wrapping vertically on narrow phones.
 
 ## IMEI lookup (test configuration)
-- Physical screen: IMEI is entered manually and validated locally with the 15-digit Luhn checksum.
+- Physical screen: IMEI is entered manually and validated locally with the 15-digit Luhn checksum. The
+  user-facing lookup/report only says whether the provider model matches the detected phone (Yes/No/
+  Unable to verify); it does not display TAC, provider model details or IMEI digits.
 - The local root `.env` supplies `key=` to Gradle; it is ignored by Git and is not packaged as an asset/file.
   The value is compiled into `BuildConfig` for this testing APK, so it is extractable from the APK. This is
   temporary; move lookup behind the server before public distribution.
 - Provider: IMEICheck free model/brand endpoint (`alpha.imeicheck.com`). Build-time endpoint/key defaults
-  can be overridden in the app's IMEI lookup Settings. The response is parsed for brand/model/name and
-  the TAC result is compared with Android's detected manufacturer/model as a warning.
+  can be overridden in the app's IMEI lookup Settings. The provider model is compared with Android's
+  detected model/manufacturer and presented only as a simple model-match result.
 - Lookup identifies TAC/model only. It does not verify ownership, blacklist status or authenticity.
 
 ## Known gaps / verification
