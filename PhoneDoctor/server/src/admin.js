@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 
 /**
  * Admin portal (server-rendered HTML, no frameworks).
- * Security: scrypt password hashes, DB-backed sessions (hashed tokens), CSRF tokens,
+ * Security: scrypt password hashes, expiring in-memory sessions, CSRF tokens,
  * RBAC roles (superadmin/manager/viewer), audit log, rate-limited login.
  */
 
 const ROLES = ['superadmin', 'manager', 'viewer'];
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_CATALOGUE_PRICE = 2_147_483_647;
+const SESSION_TTL_MS = Number(process.env.ADMIN_SESSION_TTL_MS || 12 * 60 * 60 * 1000);
 
 function scryptHash(password) {
   const salt = crypto.randomBytes(16);
@@ -39,7 +40,11 @@ function parseCookies(header) {
   for (const part of String(header || '').split(';')) {
     const at = part.indexOf('=');
     if (at < 0) continue;
-    out[part.slice(0, at).trim()] = decodeURIComponent(part.slice(at + 1).trim());
+    try {
+      out[part.slice(0, at).trim()] = decodeURIComponent(part.slice(at + 1).trim());
+    } catch {
+      // Malformed cookies are unauthenticated input, not a server error.
+    }
   }
   return out;
 }
@@ -50,15 +55,22 @@ function sha256(value) {
 
 export function registerAdmin({ app, db, clientIp, rateLimit, json, readJson, ROOT }) {
   const state = {
-    cookieSecret: process.env.ADMIN_COOKIE_SECRET || process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex'),
-    sessions: new Map(), // sid -> {adminId, expiresAt, csrf}
+    sessions: new Map(), // sid -> {adminId, tokenVersion, expiresAt, csrf, ip}
   };
+  const secureCookies = process.env.NODE_ENV === 'production' || process.env.FORCE_SECURE_COOKIES === 'true';
+  const cookieFlags = `HttpOnly; Path=/; SameSite=Lax${secureCookies ? '; Secure' : ''}`;
+
+  function bounded(value, max) {
+    const text = String(value ?? '');
+    return text ? text.slice(0, max) : null;
+  }
 
   function audit(adminRow, action, target, detail, ip) {
+    const safeDetail = JSON.stringify(detail ?? {}).slice(0, 4096);
     db.prepare(`INSERT INTO admin_audit (admin_id, admin_email, action, target, detail, ip, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(adminRow?.id ?? null, adminRow?.email ?? null, action, target ?? null,
-        JSON.stringify(detail ?? {}), ip ?? null, Date.now());
+      .run(adminRow?.id ?? null, bounded(adminRow?.email, 254), bounded(action, 100), bounded(target, 200),
+        safeDetail, bounded(ip, 100), Date.now());
   }
 
   function ensureBootstrapAdmin() {
@@ -75,10 +87,16 @@ export function registerAdmin({ app, db, clientIp, rateLimit, json, readJson, RO
     console.log(`[admin] Bootstrap superadmin created: ${email}`);
   }
 
-  function createSession(adminId, ip) {
+  function createSession(admin, ip) {
     const sid = crypto.randomBytes(24).toString('hex');
     const csrf = crypto.randomBytes(16).toString('hex');
-    state.sessions.set(sid, { adminId, expiresAt: Date.now() + SESSION_TTL_MS, csrf, ip });
+    state.sessions.set(sid, {
+      adminId: admin.id,
+      tokenVersion: admin.token_version,
+      expiresAt: Date.now() + SESSION_TTL_MS,
+      csrf,
+      ip,
+    });
     return { sid, csrf };
   }
 
@@ -88,7 +106,10 @@ export function registerAdmin({ app, db, clientIp, rateLimit, json, readJson, RO
     const session = state.sessions.get(sid);
     if (!session || session.expiresAt < Date.now()) { state.sessions.delete(sid); return null; }
     const admin = db.prepare('SELECT id, email, role, enabled, token_version FROM admins WHERE id = ?').get(session.adminId);
-    if (!admin || !admin.enabled) { state.sessions.delete(sid); return null; }
+    if (!admin || !admin.enabled || admin.token_version !== session.tokenVersion) {
+      state.sessions.delete(sid);
+      return null;
+    }
     session.expiresAt = Date.now() + SESSION_TTL_MS;
     return { admin, sid, csrf: session.csrf };
   }
@@ -160,23 +181,70 @@ ${body}
   async function readForm(req) {
     return new Promise((resolve, reject) => {
       let size = 0;
+      let rejected = false;
       const chunks = [];
       req.on('data', (c) => {
+        if (rejected) return;
         size += c.length;
-        if (size > 4 * 1024 * 1024) { reject(new Error('body too large')); req.destroy(); return; }
+        if (size > 4 * 1024 * 1024) {
+          rejected = true;
+          chunks.length = 0;
+          reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
+          return;
+        }
         chunks.push(c);
       });
-      req.on('end', () => resolve(new URLSearchParams(Buffer.concat(chunks).toString('utf8'))));
-      req.on('error', reject);
+      req.on('end', () => {
+        if (!rejected) resolve(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
+      });
+      req.on('error', (error) => { if (!rejected) reject(error); });
     });
   }
 
   function csvEscape(value) {
-    const v = String(value ?? '');
-    return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+    const raw = String(value ?? '');
+    const v = /^[\t\r]/.test(raw) || /^\s*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+    return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   }
 
-  function normalizeAdminEmail(v) { return String(v || '').trim().toLowerCase(); }
+  function parseCsv(text) {
+    const rows = [];
+    let row = [];
+    let field = '';
+    let quoted = false;
+    let closedQuote = false;
+    const endField = () => { row.push(field); field = ''; closedQuote = false; };
+    const endRow = () => { endField(); rows.push(row); row = []; };
+    for (let index = 0; index < text.length; index++) {
+      const char = text[index];
+      if (quoted) {
+        if (char === '"') {
+          if (text[index + 1] === '"') { field += '"'; index++; }
+          else { quoted = false; closedQuote = true; }
+        } else field += char;
+        continue;
+      }
+      if (closedQuote && char !== ',' && char !== '\r' && char !== '\n') {
+        throw new Error('Unexpected character after quoted CSV field');
+      }
+      if (char === ',' ) endField();
+      else if (char === '\r' || char === '\n') {
+        if (char === '\r' && text[index + 1] === '\n') index++;
+        endRow();
+      } else if (char === '"') {
+        if (field) throw new Error('Unexpected quote in CSV field');
+        quoted = true;
+      } else field += char;
+    }
+    if (quoted) throw new Error('Unclosed quoted CSV field');
+    if (field || closedQuote || row.length) endRow();
+    return rows.filter((cells) => cells.some((cell) => cell.trim()));
+  }
+
+  function normalizeAdminEmail(v) {
+    const email = String(v || '').trim().toLowerCase();
+    return email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : '';
+  }
 
   /* ---------------- routes ---------------- */
 
@@ -206,28 +274,23 @@ ${body}
       if (!rateLimit(`adminlogin:${ip}`, 10, 15 * 60 * 1000) || !rateLimit(`adminlogin:email:${email}`, 8, 15 * 60 * 1000)) {
         return sendHtml(res, 429, layout('Login', `<div class="error">Too many attempts. Try again later.</div>`));
       }
+      if (!email || password.length > 1024) {
+        return sendHtml(res, 401, layout('Login', `<div class="error">Invalid email or password</div>`));
+      }
       const admin = db.prepare('SELECT * FROM admins WHERE email = ?').get(email);
       if (!admin || !admin.enabled || !verifyPassword(password, admin.password_hash)) {
         audit({ id: admin?.id ?? null, email }, 'admin.login.failed', 'admins', { email }, ip);
         return sendHtml(res, 401, layout('Login', `<div class="error">Invalid email or password</div>`));
       }
-      const { sid } = createSession(admin.id, ip);
+      const { sid } = createSession(admin, ip);
       db.prepare('UPDATE admins SET last_login = ? WHERE id = ?').run(Date.now(), admin.id);
       audit(admin, 'admin.login', 'admins', {}, ip);
       return redirect(res, '/admin', {
-        'Set-Cookie': `pd_admin=${sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_TTL_MS / 1000}` +
-          (process.env.FORCE_SECURE_COOKIES === 'true' ? '; Secure' : ''),
+        'Set-Cookie': `pd_admin=${sid}; ${cookieFlags}; Max-Age=${SESSION_TTL_MS / 1000}`,
       });
     }
 
     const ctx = currentAdmin(req);
-    if (path === '/admin/logout' && req.method === 'POST') {
-      if (ctx) {
-        state.sessions.delete(ctx.sid);
-        audit(ctx.admin, 'admin.logout', 'admins', {}, clientIp(req));
-      }
-      return redirect(res, '/admin/login', { 'Set-Cookie': 'pd_admin=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0' });
-    }
     if (!ctx) return redirect(res, '/admin/login');
 
     const ip = clientIp(req);
@@ -236,10 +299,19 @@ ${body}
 
     if (req.method === 'POST') {
       const form = await readForm(req);
+      // Re-check revocation after the asynchronous body read (TOCTOU guard).
+      const refreshed = currentAdmin(req);
+      if (!refreshed || refreshed.admin.role !== ctx.admin.role) return redirect(res, '/admin/login');
       if (form.get('_csrf') !== ctx.csrf) {
         return sendHtml(res, 403, layout('Forbidden', `<div class="error">Invalid CSRF token</div>`));
       }
       req._form = form;
+    }
+
+    if (path === '/admin/logout' && req.method === 'POST') {
+      state.sessions.delete(ctx.sid);
+      audit(ctx.admin, 'admin.logout', 'admins', {}, clientIp(req));
+      return redirect(res, '/admin/login', { 'Set-Cookie': `pd_admin=; ${cookieFlags}; Max-Age=0` });
     }
 
     if (path === '/admin' && req.method === 'GET') {
@@ -315,7 +387,7 @@ ${body}
       if (!requireRole(ctx, ['superadmin', 'manager'])) return deny(res, 'Not allowed');
       const phone = String(req._form.get('phone') || '').trim();
       const email = String(req._form.get('email') || '').trim().toLowerCase();
-      if (!/^\+\d{11,15}$/.test(phone) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      if (!/^\+\d{11,15}$/.test(phone) || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
         audit(ctx.admin, 'user.create.failed', 'users', { phone, email, reason: 'invalid' }, ip);
         return redirect(res, '/admin/users');
       }
@@ -340,7 +412,7 @@ ${body}
       if (action === 'update') {
         const phone = String(req._form.get('phone') || '').trim();
         const email = String(req._form.get('email') || '').trim().toLowerCase();
-        if (!/^\+\d{11,15}$/.test(phone) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return redirect(res, '/admin/users');
+        if (!/^\+\d{11,15}$/.test(phone) || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return redirect(res, '/admin/users');
         const dup = db.prepare('SELECT id FROM users WHERE (phone = ? OR email = ?) AND id != ?').get(phone, email, id);
         if (dup) {
           audit(ctx.admin, 'user.update.failed', `users/${id}`, { phone, email, reason: 'duplicate' }, ip);
@@ -367,7 +439,7 @@ ${body}
       if (!requireRole(ctx, ['superadmin', 'manager', 'viewer'])) return deny(res, 'Not allowed');
       const q = (url.searchParams.get('q') || '').trim().toLowerCase();
       const rows = db.prepare('SELECT * FROM mobiles ORDER BY brand, model LIMIT 1000').all();
-      const filtered = q ? rows.filter((r) => `${r.brand} ${r.model} ${r.storage}`.toLowerCase().includes(q)) : rows;
+      const filtered = q ? rows.filter((r) => `${r.brand} ${r.model} ${r.storage} ${r.ram}`.toLowerCase().includes(q)) : rows;
       const editable = requireRole(ctx, ['superadmin', 'manager']);
       const body = `
         <div class="card">
@@ -384,24 +456,25 @@ ${body}
               <div class="field"><label>Brand</label><input name="brand" required></div>
               <div class="field"><label>Model</label><input name="model" required></div>
               <div class="field"><label>Storage</label><input name="storage" placeholder="128 GB"></div>
+              <div class="field"><label>RAM</label><input name="ram" placeholder="8 GB"></div>
               <div class="field"><label>Launch year</label><input name="launchYear" type="number" min="2010" max="2030" required></div>
               <div class="field"><label>Current price ₹</label><input name="currentPrice" type="number" min="1000" required></div>
               <button type="submit">Add</button>
             </form>
           </details>
-          <details style="margin-top:6px"><summary>Import CSV (brand,model,storage,launchYear,currentPrice)</summary>
+          <details style="margin-top:6px"><summary>Import CSV (brand,model,storage,ram,launchYear,currentPrice)</summary>
             <form method="post" action="/admin/mobiles/import" style="margin-top:8px">
               ${csrfField}
-              <textarea name="csv" rows="6" placeholder="Apple,iPhone 13,128 GB,2021,31000"></textarea>
+              <textarea name="csv" rows="6" placeholder="Apple,iPhone 13,128 GB,8 GB,2021,31000"></textarea>
               <div><label><input type="checkbox" name="replace" value="1" style="width:auto"> Replace entire catalogue</label></div>
               <div style="margin-top:8px"><button type="submit">Import</button></div>
             </form>
           </details>` : ''}
           <table style="margin-top:10px">
-            <tr><th>Brand</th><th>Model</th><th>Storage</th><th>Year</th><th>Current ₹</th><th>Updated</th>${editable ? '<th>Actions</th>' : ''}</tr>
+            <tr><th>Brand</th><th>Model</th><th>Storage</th><th>RAM</th><th>Year</th><th>Current ₹</th><th>Updated</th>${editable ? '<th>Actions</th>' : ''}</tr>
             ${filtered.map((r) => `
               <tr>
-                <td>${escapeHtml(r.brand)}</td><td>${escapeHtml(r.model)}</td><td>${escapeHtml(r.storage)}</td>
+                <td>${escapeHtml(r.brand)}</td><td>${escapeHtml(r.model)}</td><td>${escapeHtml(r.storage)}</td><td>${escapeHtml(r.ram)}</td>
                 <td>${r.launch_year}</td><td>${money(r.current_price)}</td>
                 <td>${r.updated_by ? `${escapeHtml(r.updated_by)}<br>${new Date(r.updated_at).toISOString().slice(0, 16).replace('T', ' ')}` : 'seed'}</td>
                 ${editable ? `
@@ -424,8 +497,8 @@ ${body}
     if (path === '/admin/mobiles/export.csv' && req.method === 'GET') {
       if (!requireRole(ctx, ['superadmin', 'manager', 'viewer'])) return deny(res, 'Not allowed');
       const rows = db.prepare('SELECT * FROM mobiles ORDER BY brand, model').all();
-      const csv = ['brand,model,storage,launchYear,currentPrice']
-        .concat(rows.map((r) => [r.brand, r.model, r.storage, r.launch_year, r.current_price].map(csvEscape).join(',')))
+      const csv = ['brand,model,storage,ram,launchYear,currentPrice']
+        .concat(rows.map((r) => [r.brand, r.model, r.storage, r.ram, r.launch_year, r.current_price].map(csvEscape).join(',')))
         .join('\n');
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -440,17 +513,18 @@ ${body}
       const brand = String(req._form.get('brand') || '').trim().slice(0, 60);
       const model = String(req._form.get('model') || '').trim().slice(0, 100);
       const storage = String(req._form.get('storage') || '').trim().slice(0, 20);
+      const ram = String(req._form.get('ram') || '').trim().slice(0, 20);
       const launchYear = Number(req._form.get('launchYear'));
       const currentPrice = Number(req._form.get('currentPrice'));
-      if (!brand || !model || !Number.isInteger(launchYear) || !Number.isInteger(currentPrice) || currentPrice < 500 || launchYear < 2010 || launchYear > 2030) {
+      if (!brand || !model || !Number.isInteger(launchYear) || !Number.isSafeInteger(currentPrice) || currentPrice < 500 || currentPrice > MAX_CATALOGUE_PRICE || launchYear < 2010 || launchYear > 2030) {
         audit(ctx.admin, 'mobile.create.failed', 'mobiles', { brand, model, reason: 'invalid' }, ip);
         return redirect(res, '/admin/mobiles');
       }
-      db.prepare(`INSERT INTO mobiles (brand, model, storage, launch_year, current_price, updated_by, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(brand, model, storage) DO UPDATE SET
+      db.prepare(`INSERT INTO mobiles (brand, model, storage, ram, launch_year, current_price, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(brand, model, storage, ram) DO UPDATE SET
         current_price=excluded.current_price, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
-        .run(brand, model, storage, launchYear, currentPrice, ctx.admin.email, Date.now());
-      audit(ctx.admin, 'mobile.create', 'mobiles', { brand, model, storage, launchYear, currentPrice }, ip);
+        .run(brand, model, storage, ram, launchYear, currentPrice, ctx.admin.email, Date.now());
+      audit(ctx.admin, 'mobile.create', 'mobiles', { brand, model, storage, ram, launchYear, currentPrice }, ip);
       return redirect(res, '/admin/mobiles');
     }
 
@@ -459,14 +533,29 @@ ${body}
       const raw = String(req._form.get('csv') || '');
       const replace = req._form.get('replace') === '1';
       const parsed = [];
-      for (const line of raw.split(/\r?\n/)) {
-        const t = line.trim();
-        if (!t || t.toLowerCase().startsWith('brand,')) continue;
-        const [brand, model, storage, launchYear, currentPrice] = t.split(',').map((v) => v.trim());
-        const y = Number(launchYear); const price = Number(currentPrice);
-        if (brand && model && Number.isInteger(y) && Number.isInteger(price) && price >= 500) {
-          parsed.push({ brand, model, storage: storage || '', launchYear: y, currentPrice: price });
+      let rows;
+      try {
+        rows = parseCsv(raw);
+        const header = rows.length ? rows[0].map((v) => v.trim().toLowerCase()).join(',') : '';
+        if (header === 'brand,model,storage,ram,launchyear,currentprice' || header === 'brand,model,storage,launchyear,currentprice') rows.shift();
+        for (const cells of rows) {
+          if (cells.length !== 5 && cells.length !== 6) throw new Error('Each CSV row must have five or six fields');
+          const values = cells.map((v) => v.trim());
+          const [brand, model, storage, ram, launchYear, currentPrice] = values.length === 6
+            ? values
+            : [values[0], values[1], values[2], '', values[3], values[4]];
+          const year = Number(launchYear);
+          const price = Number(currentPrice);
+          if (!brand || brand.length > 60 || !model || model.length > 100 || storage.length > 20 || ram.length > 20 ||
+            !Number.isInteger(year) || year < 2010 || year > 2030 ||
+            !Number.isSafeInteger(price) || price < 500 || price > MAX_CATALOGUE_PRICE) {
+            throw new Error('Invalid catalogue row');
+          }
+          parsed.push({ brand, model, storage, ram, launchYear: year, currentPrice: price });
         }
+      } catch (error) {
+        audit(ctx.admin, 'mobile.import.failed', 'mobiles', { reason: error.message.slice(0, 200) }, ip);
+        return redirect(res, '/admin/mobiles');
       }
       if (!parsed.length) {
         audit(ctx.admin, 'mobile.import.failed', 'mobiles', { reason: 'no valid rows' }, ip);
@@ -475,11 +564,11 @@ ${body}
       db.exec('BEGIN');
       try {
         if (replace) db.exec('DELETE FROM mobiles');
-        const up = db.prepare(`INSERT INTO mobiles (brand, model, storage, launch_year, current_price, updated_by, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(brand, model, storage) DO UPDATE SET
+        const up = db.prepare(`INSERT INTO mobiles (brand, model, storage, ram, launch_year, current_price, updated_by, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(brand, model, storage, ram) DO UPDATE SET
           current_price=excluded.current_price, launch_year=excluded.launch_year,
           updated_by=excluded.updated_by, updated_at=excluded.updated_at`);
-        parsed.forEach((r) => up.run(r.brand, r.model, r.storage, r.launchYear, r.currentPrice, ctx.admin.email, Date.now()));
+        parsed.forEach((r) => up.run(r.brand, r.model, r.storage, r.ram, r.launchYear, r.currentPrice, ctx.admin.email, Date.now()));
         db.exec('COMMIT');
       } catch (e) {
         db.exec('ROLLBACK');
@@ -499,7 +588,7 @@ ${body}
       if (!mobile) return redirect(res, '/admin/mobiles');
       if (action === 'update') {
         const currentPrice = Number(req._form.get('currentPrice'));
-        if (!Number.isInteger(currentPrice) || currentPrice < 500) return redirect(res, '/admin/mobiles');
+        if (!Number.isSafeInteger(currentPrice) || currentPrice < 500 || currentPrice > MAX_CATALOGUE_PRICE) return redirect(res, '/admin/mobiles');
         db.prepare('UPDATE mobiles SET current_price = ?, updated_by = ?, updated_at = ? WHERE id = ?')
           .run(currentPrice, ctx.admin.email, Date.now(), id);
         audit(ctx.admin, 'mobile.price_update', `mobiles/${id}`, { before: mobile.current_price, after: currentPrice, model: `${mobile.brand} ${mobile.model}` }, ip);
@@ -547,7 +636,7 @@ ${body}
       const email = normalizeAdminEmail(req._form.get('email'));
       const password = String(req._form.get('password') || '');
       const role = String(req._form.get('role') || 'viewer');
-      if (!email || password.length < 10 || !ROLES.includes(role)) {
+      if (!email || password.length < 10 || password.length > 1024 || !ROLES.includes(role)) {
         audit(ctx.admin, 'admin.create.failed', 'admins', { email, role, reason: 'invalid' }, ip);
         return redirect(res, '/admin/admins');
       }

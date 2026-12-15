@@ -58,6 +58,7 @@ import com.phonedoctor.plus.core.Surface2
 import com.phonedoctor.plus.core.TextPrimary
 import com.phonedoctor.plus.core.TextSecondary
 import com.phonedoctor.plus.data.Api
+import com.phonedoctor.plus.data.ApiException
 import com.phonedoctor.plus.data.CheckupStore
 import com.phonedoctor.plus.data.DeviceInfoReader
 import com.phonedoctor.plus.data.PhysicalAssessmentStore
@@ -68,8 +69,6 @@ import com.phonedoctor.plus.ui.AppBottomBar
 import com.phonedoctor.plus.ui.Tab
 import kotlinx.coroutines.launch
 import java.util.Locale
-
-private val storageOptions = listOf("64 GB", "128 GB", "256 GB", "512 GB", "1 TB")
 
 @Composable
 fun PriceScreen(
@@ -82,16 +81,26 @@ fun PriceScreen(
     val scope = rememberCoroutineScope()
     val info = remember { DeviceInfoReader.read(context) }
 
-    var model by remember { mutableStateOf(deviceModel.ifBlank { info.displayModel }) }
-    var storage by remember { mutableStateOf<String?>(null) }
+    val model = deviceModel.ifBlank { info.displayModel }
+    val modelCandidates = remember(info) {
+        listOf(model, info.model, "${info.manufacturer} ${info.model}", info.product, info.device)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
     var loading by remember { mutableStateOf(false) }
     var quote by remember { mutableStateOf<Quote?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var quoteRequestId by remember { mutableStateOf(0L) }
 
     fun load() {
+        quoteRequestId++
+        val requestId = quoteRequestId
+        quote = null
         error = null
         if (model.isBlank()) {
-            error = "Enter your phone model"
+            loading = false
+            error = "Could not detect this phone's model"
             return
         }
         loading = true
@@ -99,19 +108,31 @@ fun PriceScreen(
             try {
                 val session = Session.current(context)
                 CheckupStore.ensureLoaded(context)
-                val base = Api.baseQuote(session.serverUrl, session.token, model.trim(), storage)
+                var resolved: Quote? = null
+                var lastNotFound: ApiException? = null
+                for (candidate in modelCandidates) {
+                    try {
+                        resolved = Api.baseQuote(session.serverUrl, session.token, candidate, info.detectedRam, info.detectedStorage)
+                        break
+                    } catch (notFound: ApiException) {
+                        if (notFound.status != 404) throw notFound
+                        lastNotFound = notFound
+                    }
+                }
+                val base = resolved ?: throw (lastNotFound ?: IllegalStateException("Could not detect this phone's model"))
                 val physical = PhysicalAssessmentStore.read(context)
-                quote = PriceCalculator.apply(
+                val calculated = PriceCalculator.apply(
                     base = base,
                     ageMonths = physical?.ageMonths,
                     failedTests = PriceCalculator.failedCount(),
                     physicalNoAnswers = physical?.answers?.count { !it } ?: 0,
                     modelMatch = physical?.modelMatch,
                 )
+                if (requestId == quoteRequestId) quote = calculated
             } catch (e: Exception) {
-                error = e.message ?: "Could not fetch the price"
+                if (requestId == quoteRequestId) error = e.message ?: "Could not fetch the price"
             } finally {
-                loading = false
+                if (requestId == quoteRequestId) loading = false
             }
         }
     }
@@ -147,56 +168,34 @@ fun PriceScreen(
 
             Spacer(Modifier.height(20.dp))
             CardBox {
-                Text("Device", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text("Detected device", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it; quote = null; error = null },
-                    singleLine = true,
-                    placeholder = { Text("e.g. iPhone 13", color = TextSecondary) },
-                    colors = priceFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
+                Text(model, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text(
+                    "${info.manufacturer} • Android ${info.androidRelease}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
                 )
-                Spacer(Modifier.height(6.dp))
-                Row(
+                Spacer(Modifier.height(12.dp))
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable {
-                            model = info.displayModel
-                            quote = null
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .background(Surface2)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Blue, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(6.dp))
                     Text(
-                        "Use detected model: ${info.displayModel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Blue,
+                        "${info.detectedRam} RAM  •  ${info.detectedStorage} storage",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
                     )
                 }
-
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Model and variant are detected from this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
                 Spacer(Modifier.height(16.dp))
-                Text("Storage", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    storageOptions.take(3).forEach { option ->
-                        StorageChip(option, storage == option) {
-                            storage = if (storage == option) null else option
-                            quote = null
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    storageOptions.drop(3).forEach { option ->
-                        StorageChip(option, storage == option) {
-                            storage = if (storage == option) null else option
-                            quote = null
-                        }
-                    }
-                }
 
                 Button(
                     onClick = ::load,
@@ -231,30 +230,13 @@ fun PriceScreen(
             CardBox(color = Surface1) {
                 Text("How it works", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Spacer(Modifier.height(8.dp))
-                Step("1", "We detect your phone model and storage.")
+                Step("1", "We detect your phone model, RAM and storage.")
                 Step("2", "The catalogue base price is adjusted for age, checkup failures and physical condition.")
                 Step("3", "Skipped or not-tested checks never reduce the offer. Final price is shown instantly.")
             }
 
             Spacer(Modifier.height(24.dp))
         }
-    }
-}
-
-@Composable
-private fun StorageChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) Blue else Surface2)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) Color.White else TextSecondary,
-        )
     }
 }
 
@@ -299,6 +281,7 @@ private fun OfferCard(quote: Quote, onRefresh: () -> Unit) {
                 buildString {
                     quote.brand?.let { append(it).append(" ") }
                     append(quote.model)
+                    quote.ram?.let { append(" • ").append(it).append(" RAM") }
                     quote.storage?.let { append(" • ").append(it) }
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -318,6 +301,16 @@ private fun OfferCard(quote: Quote, onRefresh: () -> Unit) {
                         Text("- ₹${String.format(Locale.US, "%,d", d.amount)}", style = MaterialTheme.typography.bodySmall, color = com.phonedoctor.plus.core.Red)
                     }
                 }
+            }
+            val remainingBeforeRounding = (quote.currentPrice - quote.deductions.sumOf { it.amount }).coerceAtLeast(0)
+            Text(
+                "Remaining before final rounding: ₹${String.format(Locale.US, "%,d", remainingBeforeRounding)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            if (remainingBeforeRounding != quote.offerPrice) {
+                Text("Final offer rounded to nearest ₹10", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
             quote.ageMonths?.let {
                 Text("Phone age: $it months", style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))

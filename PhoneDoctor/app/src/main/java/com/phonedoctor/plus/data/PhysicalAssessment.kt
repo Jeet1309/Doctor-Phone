@@ -58,23 +58,13 @@ object PhysicalAssessmentStore {
         return sum % 10 == 0
     }
 
-    fun save(context: Context, imei: String, answers: List<Boolean>, ageMonths: Int?) {
+    fun save(context: Context, imei: String, answers: List<Boolean>, ageMonths: Int?, modelMatch: Boolean? = null) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             putBoolean(IMEI_VALID, isValidImei(imei))
             if (ageMonths != null) putInt(AGE_MONTHS, ageMonths) else remove(AGE_MONTHS)
+            putInt(MODEL_MATCH, when (modelMatch) { true -> 1; false -> 0; null -> -1 })
             questions.indices.forEach { index -> putBoolean(ANSWER_PREFIX + index, answers[index]) }
         }.apply()
-    }
-
-    fun saveLookup(context: Context, modelMatch: Boolean?) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt(MODEL_MATCH, when (modelMatch) { true -> 1; false -> 0; null -> -1 })
-            .apply()
-    }
-
-    fun clearLookup(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove(MODEL_MATCH).apply()
     }
 
     fun read(context: Context): PhysicalAssessmentRecord? {

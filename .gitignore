@@ -17,5 +17,7 @@ issue/
 PhoneDoctor/server/node_modules/
 PhoneDoctor/server/data/
 PhoneDoctor/server/.env
+PhoneDoctor/server/test/.test-data/
+PhoneDoctor/server/test/.test-last.log
 # misc
 .DS_Store

@@ -82,6 +82,7 @@ fun CheckupScreen(
     var awaiting by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf(-1) }
     var showPhysical by remember { mutableStateOf(false) }
+    var runAllResumed by remember { mutableStateOf(true) }
 
     fun intentFor(id: Int, auto: Boolean) = Intent(context, TestHostActivity::class.java)
         .putExtra(TestHostActivity.EXTRA_ID, id)
@@ -108,6 +109,12 @@ fun CheckupScreen(
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> runAllResumed = true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> runAllResumed = false
+                else -> Unit
+            }
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && SingleRun.id != -1) {
                 val result = CheckupStore.result(SingleRun.id)
                 SingleRun.id = -1
@@ -120,8 +127,12 @@ fun CheckupScreen(
 
     androidx.compose.runtime.LaunchedEffect(awaiting) {
         if (awaiting) {
-            delay(180_000)
-            if (awaiting) {
+            var elapsed = 0L
+            while (awaiting && elapsed < 180_000L) {
+                delay(1_000)
+                if (runAllResumed) elapsed += 1_000
+            }
+            if (awaiting && elapsed >= 180_000L) {
                 CheckupStore.set(context, currentId, 0, "Test host timed out")
                 awaiting = false
                 if (seq.isEmpty()) showPhysical = true

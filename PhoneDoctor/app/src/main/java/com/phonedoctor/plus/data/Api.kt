@@ -36,15 +36,15 @@ data class Quote(
     @SerializedName("model") val model: String,
     @SerializedName("brand") val brand: String? = null,
     @SerializedName("storage") val storage: String? = null,
+    @SerializedName("ram") val ram: String? = null,
     @SerializedName("launchYear") val launchYear: Int = 0,
     @SerializedName("currentPrice") val currentPrice: Int = 0,
-    @SerializedName("basePrice") val basePrice: Int,
     @SerializedName("offerPrice") val offerPrice: Int = 0,
     @SerializedName("deductions") val deductions: List<Deduction> = emptyList(),
     @SerializedName("ageMonths") val ageMonths: Int? = null,
     @SerializedName("modelMatch") val modelMatch: Boolean? = null,
     @SerializedName("source") val source: String? = null,
-    @SerializedName("updatedAt") val updatedAt: Long = 0,
+    @SerializedName("updatedAt") val updatedAt: Long? = null,
 )
 
 data class ImeiLookupResponse(
@@ -116,17 +116,18 @@ object Api {
     suspend fun verifyOtp(server: String, phone: String, email: String, otp: String): AuthResponse =
         parse(execute(post(server, "/api/auth/verify-otp", mapOf("phone" to phone, "email" to email, "otp" to otp))))
 
-    suspend fun baseQuote(server: String, token: String?, model: String, storage: String?): Quote {
+    suspend fun baseQuote(server: String, token: String?, model: String, ram: String?, storage: String?): Quote {
         val q = buildList {
             add("model=" + java.net.URLEncoder.encode(model, "UTF-8"))
+            ram?.let { add("ram=" + java.net.URLEncoder.encode(it, "UTF-8")) }
             storage?.let { add("storage=" + java.net.URLEncoder.encode(it, "UTF-8")) }
         }.joinToString("&")
         return parse(execute(get(server, "/api/price?$q", token)))
     }
 
-    suspend fun models(server: String, query: String): List<String> {
+    suspend fun models(server: String, query: String, token: String? = null): List<String> {
         val q = java.net.URLEncoder.encode(query, "UTF-8")
-        val body = execute(get(server, "/api/models?q=$q"))
+        val body = execute(get(server, "/api/models?q=$q", token))
         val items: List<Map<String, Any?>> = parse<Map<String, List<Map<String, Any?>>>>(body)["items"] ?: emptyList()
         return items.mapNotNull { item ->
             listOfNotNull(item["brand"], item["model"], item["storage"]).joinToString(" ").takeIf { it.isNotBlank() }

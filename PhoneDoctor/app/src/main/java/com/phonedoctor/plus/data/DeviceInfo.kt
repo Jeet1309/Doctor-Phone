@@ -26,6 +26,27 @@ import java.util.Locale
 
 data class SensorInfo(val name: String, val type: Int, val vendor: String)
 
+object VariantDetector {
+    private val ramOptions = listOf(2, 3, 4, 6, 8, 12, 16, 24, 32)
+    private val storageOptions = listOf(8, 16, 32, 64, 128, 256, 512, 1024, 2048)
+
+    private fun roundedCapacity(observedGb: Double, options: List<Int>, tolerance: Double): Int {
+        if (!observedGb.isFinite() || observedGb <= 0) return options.first()
+        val target = observedGb * tolerance
+        return options.firstOrNull { it >= target } ?: options.last()
+    }
+
+    fun ramLabel(totalRamMb: Long): String {
+        val observedGb = totalRamMb / 1024.0
+        return "${roundedCapacity(observedGb, ramOptions, 0.95)} GB"
+    }
+
+    fun storageLabel(totalStorageGb: Double): String {
+        val gb = roundedCapacity(totalStorageGb, storageOptions, 0.85)
+        return if (gb >= 1024) "${gb / 1024} TB" else "$gb GB"
+    }
+}
+
 data class DeviceInfo(
     val manufacturer: String,
     val brand: String,
@@ -77,6 +98,8 @@ data class DeviceInfo(
 ) {
     val displayModel: String get() = marketingName
     val oneLine: String get() = "$manufacturer $marketingName".replace("  ", " ").trim()
+    val detectedRam: String get() = VariantDetector.ramLabel(ramTotalMb)
+    val detectedStorage: String get() = VariantDetector.storageLabel(storageTotalGb)
 }
 
 object DeviceInfoReader {

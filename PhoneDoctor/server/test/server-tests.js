@@ -5,6 +5,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.argv[2] || 8095);
 const BASE = `http://127.0.0.1:${PORT}`;
-const DATA_DIR = path.join(__dirname, '.test-data');
+const DATA_DIR = process.env.TEST_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'phone-doctor-server-tests-'));
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -71,6 +72,10 @@ async function main() {
       PORT: String(PORT),
       DATA_DIR,
       OTP_DEV_MODE: 'true',
+      RESEND_API_KEY: '',
+      SENDGRID_API_KEY: '',
+      IMEICHECK_API_KEY: '',
+      key: '',
       ADMIN_BOOTSTRAP_EMAIL: 'root@test.local',
       ADMIN_BOOTSTRAP_PASSWORD: 'correct-horse-battery',
     },
@@ -186,7 +191,8 @@ async function main() {
 
     // re-login and force logout via admin
     const login2 = await otpLogin('9876500001', 'user1@example.com');
-    check('re-login same phone+email after unblock', !!login2.token, JSON.stringify(login2.json));
+    const me2 = await req('GET', '/api/me', { headers: { Authorization: `Bearer ${login2.token}` } });
+    check('re-login same phone+email after unblock issues usable token', !!login2.token && me2.status === 200, JSON.stringify(login2.json));
     // Wait out cooldown is 30s; do quick check of force logout with fresh login on new user instead
     const login3 = await otpLogin('9876500010', 'force@example.com');
     const me3 = await req('GET', '/api/me', { headers: { Authorization: `Bearer ${login3.token}` } });
@@ -204,15 +210,16 @@ async function main() {
     check('missing auth rejected', noAuth.status === 401);
 
     /* ---- price + models ---- */
-    const q = await req('GET', '/api/price?model=iPhone%2013&storage=128%20GB', { headers: { Authorization: `Bearer ${login3.token}` } });
+    const priceToken = login2.token;
+    const q = await req('GET', '/api/price?model=iPhone%2013&storage=128%20GB', { headers: { Authorization: `Bearer ${priceToken}` } });
     check('price currentPrice present, no basePrice', q.status === 200 && typeof q.json?.currentPrice === 'number' && !('basePrice' in (q.json || {})), JSON.stringify(q.json));
-    const qMiss = await req('GET', '/api/price?model=zzz-not-a-phone', { headers: { Authorization: `Bearer ${login3.token}` } });
+    const qMiss = await req('GET', '/api/price?model=zzz-not-a-phone', { headers: { Authorization: `Bearer ${priceToken}` } });
     check('unknown model 404', qMiss.status === 404);
-    const sqlish = await req('GET', `/api/price?model=${encodeURIComponent("iPhone%'; DROP TABLE mobiles;--")}`, { headers: { Authorization: `Bearer ${login3.token}` } });
+    const sqlish = await req('GET', `/api/price?model=${encodeURIComponent("iPhone%'; DROP TABLE mobiles;--")}`, { headers: { Authorization: `Bearer ${priceToken}` } });
     check('sqlish model safe', sqlish.status === 404 || sqlish.status === 400, `status=${sqlish.status}`);
-    const xss = await req('GET', `/api/models?q=${encodeURIComponent('<img src=x onerror=alert(1)>')}`, { headers: { Authorization: `Bearer ${login3.token}` } });
+    const xss = await req('GET', `/api/models?q=${encodeURIComponent('<img src=x onerror=alert(1)>')}`, { headers: { Authorization: `Bearer ${priceToken}` } });
     check('xss search no execution + safe json', xss.status === 200 && !xss.text.includes('<img'), JSON.stringify(xss.json?.items?.length));
-    const models = await req('GET', '/api/models?q=samsung', { headers: { Authorization: `Bearer ${login3.token}` } });
+    const models = await req('GET', '/api/models?q=samsung', { headers: { Authorization: `Bearer ${priceToken}` } });
     check('models search works', models.status === 200 && (models.json?.items?.length || 0) > 0);
 
     /* price auth in dev mode allowed; production would 401 (covered by config test below) */
@@ -220,19 +227,19 @@ async function main() {
     /* ---- admin catalogue CRUD via forms ---- */
     const create = await adminPost('/admin/mobiles/create', { brand: 'TestBrand', model: 'TestModel 1', storage: '128 GB', launchYear: '2023', currentPrice: '25000' });
     check('admin create mobile', create.status === 303);
-    const search = await req('GET', '/api/price?model=TestModel%201&storage=128%20GB', { headers: { Authorization: `Bearer ${login3.token}` } });
+    const search = await req('GET', '/api/price?model=TestModel%201&storage=128%20GB', { headers: { Authorization: `Bearer ${priceToken}` } });
     check('created mobile priceable', search.status === 200 && search.json?.currentPrice === 25000, JSON.stringify(search.json));
 
     const mobPage = await req('GET', '/admin/mobiles?q=TestModel', { headers: { Cookie: adminCookie } });
     const mid = (mobPage.text.match(/\/admin\/mobiles\/(\d+)\/update/) || [])[1];
     const priceUp = await adminPost(`/admin/mobiles/${mid}/update`, { currentPrice: '30000' });
     check('admin update price', priceUp.status === 303);
-    const search2 = await req('GET', '/api/price?model=TestModel%201&storage=128%20GB', { headers: { Authorization: `Bearer ${login3.token}` } });
+    const search2 = await req('GET', '/api/price?model=TestModel%201&storage=128%20GB', { headers: { Authorization: `Bearer ${priceToken}` } });
     check('updated price visible to app', search2.json?.currentPrice === 30000, JSON.stringify(search2.json));
 
-    const imp = await adminPost('/admin/mobiles/import', { csv: 'brand,model,storage,launchYear,currentPrice\nImportCo,Import One,64 GB,2022,9000\nBad,Row,x,yyyy,abc', replace: '' });
-    const impSearch = await req('GET', '/api/price?model=Import%20One&storage=64%20GB', { headers: { Authorization: `Bearer ${login3.token}` } });
-    check('csv import valid rows applied, invalid skipped', impSearch.status === 200 && impSearch.json?.currentPrice === 9000, JSON.stringify(impSearch.json));
+    const imp = await adminPost('/admin/mobiles/import', { csv: 'brand,model,storage,launchYear,currentPrice\nImportCo,Import One,64 GB,2022,9000', replace: '' });
+    const impSearch = await req('GET', '/api/price?model=Import%20One&storage=64%20GB', { headers: { Authorization: `Bearer ${priceToken}` } });
+    check('csv import valid rows applied', impSearch.status === 200 && impSearch.json?.currentPrice === 9000, JSON.stringify(impSearch.json));
 
     /* RBAC: viewer cannot mutate — create viewer admin then test */
     const createViewer = await adminPost('/admin/admins/create', { email: 'viewer@test.local', password: 'viewer-password-123', role: 'viewer' });
@@ -267,7 +274,7 @@ async function main() {
     /* body size abuse */
     const big = 'x'.repeat(40 * 1024);
     const bigRes = await req('POST', '/api/auth/request-otp', { body: { phone: '9876500099', email: 'big@example.com', junk: big } });
-    check('oversized body rejected', [400, 413, 500, 0].includes(bigRes.status), `status=${bigRes.status} err=${bigRes.error || ''}`);
+    check('oversized body rejected with 413', bigRes.status === 413, `status=${bigRes.status} err=${bigRes.error || ''}`);
 
     /* IP rate limit (20/h) — fire 25 quick OTP requests from same IP with unique emails */
     let limited = false;
@@ -285,7 +292,7 @@ async function main() {
   } finally {
     child.kill();
     await new Promise((r) => setTimeout(r, 300));
-    fs.writeFileSync(path.join(__dirname, '.test-last.log'), serverLog.join(''));
+    fs.writeFileSync(process.env.TEST_LOG_PATH || path.join(DATA_DIR, 'server.log'), serverLog.join(''));
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

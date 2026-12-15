@@ -30,7 +30,9 @@ if (!process.env.IMEICHECK_API_KEY && process.env.key) process.env.IMEICHECK_API
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
-const DEV_MODE = String(process.env.OTP_DEV_MODE || 'true') !== 'false';
+const DEV_MODE = process.env.OTP_DEV_MODE != null
+  ? String(process.env.OTP_DEV_MODE).trim().toLowerCase() === 'true'
+  : process.env.NODE_ENV !== 'production';
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
 db.exec(`
@@ -56,11 +58,12 @@ db.exec(`
     brand TEXT NOT NULL,
     model TEXT NOT NULL,
     storage TEXT NOT NULL DEFAULT '',
+    ram TEXT NOT NULL DEFAULT '',
     launch_year INTEGER NOT NULL,
     current_price INTEGER NOT NULL,
     updated_by TEXT,
     updated_at INTEGER,
-    UNIQUE(brand, model, storage)
+    UNIQUE(brand, model, storage, ram)
   );
 `);
 
@@ -88,11 +91,64 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 `);
-const mobileCols = db.prepare('PRAGMA table_info(mobiles)').all().map((c) => c.name);
-if (mobileCols.length && !mobileCols.includes('updated_by')) {
-  db.exec('ALTER TABLE mobiles ADD COLUMN updated_by TEXT');
-  db.exec('ALTER TABLE mobiles ADD COLUMN updated_at INTEGER');
-  db.exec('UPDATE mobiles SET updated_at = NULL');
+let mobileCols = db.prepare('PRAGMA table_info(mobiles)').all().map((c) => c.name);
+if (mobileCols.includes('base_price')) {
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      ALTER TABLE mobiles RENAME TO mobiles_legacy_base_price;
+      CREATE TABLE mobiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        brand TEXT NOT NULL,
+        model TEXT NOT NULL,
+        storage TEXT NOT NULL DEFAULT '',
+        ram TEXT NOT NULL DEFAULT '',
+        launch_year INTEGER NOT NULL,
+        current_price INTEGER NOT NULL,
+        updated_by TEXT,
+        updated_at INTEGER,
+        UNIQUE(brand, model, storage, ram)
+      );
+      INSERT INTO mobiles (id, brand, model, storage, ram, launch_year, current_price, updated_by, updated_at)
+        SELECT id, brand, model, storage, '', launch_year, current_price, NULL, NULL FROM mobiles_legacy_base_price;
+      DROP TABLE mobiles_legacy_base_price;
+    `);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  mobileCols = db.prepare('PRAGMA table_info(mobiles)').all().map((c) => c.name);
+}
+if (mobileCols.length && !mobileCols.includes('updated_by')) db.exec('ALTER TABLE mobiles ADD COLUMN updated_by TEXT');
+if (mobileCols.length && !mobileCols.includes('updated_at')) db.exec('ALTER TABLE mobiles ADD COLUMN updated_at INTEGER');
+if (mobileCols.length && !mobileCols.includes('ram')) {
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      ALTER TABLE mobiles RENAME TO mobiles_legacy_no_ram;
+      CREATE TABLE mobiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        brand TEXT NOT NULL,
+        model TEXT NOT NULL,
+        storage TEXT NOT NULL DEFAULT '',
+        ram TEXT NOT NULL DEFAULT '',
+        launch_year INTEGER NOT NULL,
+        current_price INTEGER NOT NULL,
+        updated_by TEXT,
+        updated_at INTEGER,
+        UNIQUE(brand, model, storage, ram)
+      );
+      INSERT INTO mobiles (id, brand, model, storage, ram, launch_year, current_price, updated_by, updated_at)
+        SELECT id, brand, model, storage, '', launch_year, current_price, updated_by, updated_at FROM mobiles_legacy_no_ram;
+      DROP TABLE mobiles_legacy_no_ram;
+    `);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  mobileCols = db.prepare('PRAGMA table_info(mobiles)').all().map((c) => c.name);
 }
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
@@ -107,12 +163,12 @@ function seedMobiles() {
   const exists = db.prepare('SELECT 1 FROM mobiles LIMIT 1').get();
   if (exists) return;
   const insert = db.prepare(`INSERT OR REPLACE INTO mobiles
-    (brand, model, storage, launch_year, current_price) VALUES (?, ?, ?, ?, ?)`);
+    (brand, model, storage, ram, launch_year, current_price) VALUES (?, ?, ?, ?, ?, ?)`);
   db.exec('BEGIN');
   try {
     for (const r of rows) {
       const current = Number(r.currentPrice);
-      insert.run(r.brand, r.model, r.storage || '', Number(r.launchYear), Math.max(500, current));
+      insert.run(r.brand, r.model, r.storage || '', r.ram || '', Number(r.launchYear), Math.max(500, current));
     }
     db.exec('COMMIT');
   } catch (e) {
@@ -253,23 +309,50 @@ function tokens(value) {
     .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
 }
 
-function findMobile(model, storage) {
+function capacityMegabytes(value) {
+  const match = String(value || '').trim().match(/^(\d+(?:\.\d+)?)\s*(kb|mb|gb|tb)?$/i);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const unit = (match[2] || 'gb').toLowerCase();
+  const factor = { kb: 1 / 1024, mb: 1, gb: 1024, tb: 1024 * 1024 }[unit];
+  const result = amount * factor;
+  return Number.isFinite(result) && result >= 0 ? result : null;
+}
+
+function findMobile(model, storage, ram) {
   const q = tokens(model);
   if (!q.length) return null;
-  const storageToken = String(storage || '').match(/(\d+)/)?.[1] || null;
+  const rawStorage = String(storage || '').trim();
+  const requestedStorage = rawStorage ? capacityMegabytes(rawStorage) : null;
+  if (rawStorage && requestedStorage == null) return null;
+  const rawRam = String(ram || '').trim();
+  const requestedRam = rawRam ? capacityMegabytes(rawRam) : null;
+  if (rawRam && requestedRam == null) return null;
   const rows = db.prepare('SELECT * FROM mobiles').all();
   let best = null;
+  let ambiguous = false;
   for (const row of rows) {
     const nameTokens = tokens(`${row.brand} ${row.model}`);
     const slugTokens = tokens(row.model);
     const haystack = new Set(nameTokens);
     if (!q.every((t) => haystack.has(t) || (t.length > 1 && slugTokens.some((s) => s.includes(t))))) continue;
-    if (storageToken && row.storage && !row.storage.startsWith(storageToken)) continue;
+    const rowStorage = capacityMegabytes(row.storage);
+    if (requestedStorage != null && rowStorage !== requestedStorage) continue;
+    const rowRam = capacityMegabytes(row.ram);
+    // Blank RAM is legacy/unspecified data; an exact RAM variant always outranks it.
+    if (requestedRam != null && row.ram && rowRam !== requestedRam) continue;
     const extra = nameTokens.filter((t) => !q.includes(t)).length;
-    const score = extra + (storageToken && row.storage.startsWith(storageToken) ? -2 : 0);
-    if (!best || score < best.score) best = { row, score };
+    const storageExact = requestedStorage != null && rowStorage === requestedStorage;
+    const ramExact = requestedRam != null && rowRam === requestedRam;
+    const score = extra + (storageExact ? -2 : 0) + (ramExact ? -2 : 0);
+    if (!best || score < best.score) {
+      best = { row, score };
+      ambiguous = false;
+    } else if (score === best.score) {
+      ambiguous = true;
+    }
   }
-  return best?.row || null;
+  return best && !ambiguous ? best.row : null;
 }
 
 /* ---------------- IMEI lookup ---------------- */
@@ -305,8 +388,7 @@ async function lookupImeiModel(imei, detectedModel, detectedManufacturer) {
   const device = normalizeModel(detectedModel);
   const providerModels = [modelCode, modelName].map(normalizeModel).filter((value) => value.length >= 4);
   if (!device || !providerModels.length) return 'unknown';
-  const modelMatches = providerModels.some((candidate) => candidate === device ||
-    (candidate.length >= 5 && device.includes(candidate)) || (device.length >= 5 && candidate.includes(device)));
+  const modelMatches = providerModels.some((candidate) => candidate === device);
   const detectedBrand = normalizeModel(detectedManufacturer);
   const providerBrand = normalizeModel(brand);
   const brandMatches = !detectedBrand || !providerBrand || detectedBrand === providerBrand ||
@@ -334,29 +416,42 @@ function json(res, status, obj) {
 async function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let rejected = false;
     const chunks = [];
     req.on('data', (c) => {
+      if (rejected) return;
       size += c.length;
       if (size > 32 * 1024) {
-        reject(new Error('body too large'));
-        req.destroy();
+        rejected = true;
+        chunks.length = 0;
+        reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
         return;
       }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (rejected) return;
       try {
-        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {});
+        const parsed = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+        if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(Object.assign(new Error('Expected a JSON object'), { statusCode: 400 }));
+          return;
+        }
+        resolve(parsed);
       } catch {
-        reject(new Error('invalid json'));
+        reject(Object.assign(new Error('Invalid JSON'), { statusCode: 400 }));
       }
     });
-    req.on('error', reject);
+    req.on('error', (error) => { if (!rejected) reject(error); });
   });
 }
 
 function clientIp(req) {
-  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+  const socketIp = req.socket.remoteAddress || 'unknown';
+  if (process.env.TRUST_PROXY !== 'true') return socketIp;
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',').map((value) => value.trim()).filter(Boolean);
+  return forwarded.at(-1) || socketIp;
 }
 
 function authUser(req) {
@@ -375,12 +470,18 @@ function cleanText(value, max) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === 'OPTIONS') return json(res, 204, {});
-
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const route = `${req.method} ${url.pathname}`;
-
   try {
+    if (req.method === 'OPTIONS') return json(res, 204, {});
+
+    let url;
+    try {
+      // Host is untrusted and is not needed to route origin-form requests.
+      url = new URL(req.url || '/', 'http://localhost');
+    } catch {
+      return json(res, 400, { message: 'Invalid request target' });
+    }
+    const route = `${req.method} ${url.pathname}`;
+
     if (url.pathname.startsWith('/admin')) {
       const handled = await admin.handle(req, res, url);
       if (handled !== false) return;
@@ -393,8 +494,8 @@ const server = http.createServer(async (req, res) => {
       const user = authUser(req);
       if (!user && !DEV_MODE) return json(res, 401, { message: 'Unauthorized' });
       const q = cleanText(url.searchParams.get('q') || '', 80).toLowerCase();
-      const rows = db.prepare('SELECT brand, model, storage, launch_year, current_price FROM mobiles ORDER BY brand, model').all();
-      const filtered = q ? rows.filter((r) => `${r.brand} ${r.model} ${r.storage}`.toLowerCase().includes(q)) : rows;
+      const rows = db.prepare('SELECT brand, model, storage, ram, launch_year, current_price FROM mobiles ORDER BY brand, model').all();
+      const filtered = q ? rows.filter((r) => `${r.brand} ${r.model} ${r.storage} ${r.ram}`.toLowerCase().includes(q)) : rows;
       return json(res, 200, { items: filtered.slice(0, 50) });
     }
 
@@ -407,13 +508,15 @@ const server = http.createServer(async (req, res) => {
       }
       const model = cleanText(url.searchParams.get('model'), 120);
       const storage = cleanText(url.searchParams.get('storage'), 20);
+      const ram = cleanText(url.searchParams.get('ram'), 20);
       if (!model) return json(res, 400, { message: 'Enter a device model' });
-      const mobile = findMobile(model, storage);
+      const mobile = findMobile(model, storage, ram);
       if (!mobile) return json(res, 404, { message: 'Model not found in our catalogue' });
       return json(res, 200, {
         model: mobile.model,
         brand: mobile.brand,
         storage: mobile.storage || null,
+        ram: mobile.ram || null,
         launchYear: mobile.launch_year,
         currentPrice: mobile.current_price,
         updatedAt: mobile.updated_at || null,
@@ -514,24 +617,25 @@ const server = http.createServer(async (req, res) => {
       }
       db.prepare('DELETE FROM otps WHERE email = ?').run(email);
       const now = Date.now();
-      const byEmail = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
-      const byPhone = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE phone = ?').get(phone);
+      const byEmail = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      const byPhone = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
       if (byEmail && byPhone && byEmail.id !== byPhone.id) {
         return json(res, 409, { message: 'This email and mobile number belong to different accounts' });
       }
       if (byEmail && byEmail.phone !== phone && byEmail.phone) {
         return json(res, 409, { message: 'This email is already registered with a different mobile number' });
       }
-      if (byPhone && byPhone.email && byPhone.email !== email) {
-        return json(res, 409, { message: 'This mobile number is already registered with a different email address' });
+      if (byPhone && byPhone.email !== email) {
+        return json(res, 409, { message: 'This mobile number requires account recovery before a new email can be attached' });
       }
       let user = byEmail || byPhone;
+      if (user?.blocked) return json(res, 403, { message: 'This account is blocked' });
       if (!user) {
         db.prepare('INSERT INTO users (phone, email, created_at) VALUES (?, ?, ?)').run(phone, email, now);
-        user = db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE email = ?').get(email);
+        user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
       } else {
         db.prepare('UPDATE users SET phone = ?, email = ?, last_login = ? WHERE id = ?').run(phone, email, now, user.id);
-        user = { ...user, phone, email, last_login: now };
+        user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
       }
       return json(res, 200, {
         token: signToken(user),
@@ -547,9 +651,15 @@ const server = http.createServer(async (req, res) => {
 
     return json(res, 404, { message: 'Not found' });
   } catch (e) {
-    console.error('[error]', e.message);
-    return json(res, 500, { message: 'Server error' });
+    const status = Number(e.statusCode) || 500;
+    if (status >= 500) console.error('[error]', e.message);
+    if (res.headersSent) return res.end();
+    return json(res, status, { message: status >= 500 ? 'Server error' : e.message });
   }
+});
+
+server.on('clientError', (_error, socket) => {
+  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
 });
 
 server.listen(PORT, HOST, () => {

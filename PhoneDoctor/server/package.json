@@ -7,7 +7,9 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "test": "node test/server-tests.js && node test/security-tests.js",
+    "test:security": "node test/security-tests.js"
   },
   "engines": {
     "node": ">=22.5"

@@ -33,7 +33,7 @@ object Checks {
         CheckItem(2, "Display check", CheckGroup.OUTER),
         CheckItem(3, "Earphones and mic", CheckGroup.OUTER),
         CheckItem(4, "Speaker and mic", CheckGroup.OUTER),
-        CheckItem(5, "Call function", CheckGroup.WIRELESS),
+        CheckItem(5, "Call function", CheckGroup.WIRELESS, android.Manifest.permission.READ_PHONE_STATE),
         CheckItem(6, "Headphone jack", CheckGroup.OUTER),
         CheckItem(7, "Accelerometer", CheckGroup.SENSORS),
         CheckItem(8, "Gyroscope", CheckGroup.SENSORS),

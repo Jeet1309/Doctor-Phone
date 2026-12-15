@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phonedoctor.plus.BuildConfig
 import com.phonedoctor.plus.core.Bg
 import com.phonedoctor.plus.core.Blue
 import com.phonedoctor.plus.core.Green
@@ -129,7 +130,11 @@ fun LoginScreen(
         scope.launch {
             try {
                 val res = Api.verifyOtp(server, phone, email.trim().lowercase(), otp)
-                Session.saveAuth(context, res.token, res.user.phone, res.user.email ?: email.trim().lowercase())
+                val saved = Session.saveAuth(context, res.token, res.user.phone, res.user.email ?: email.trim().lowercase())
+                if (!saved) {
+                    error = "Could not securely save this session. Try again."
+                    return@launch
+                }
                 Session.saveServer(context, server)
                 onSignedIn()
             } catch (e: Exception) {
@@ -287,7 +292,7 @@ fun LoginScreen(
                         )
                     }
                 }
-                if (devOtp != null) {
+                if (BuildConfig.DEBUG && devOtp != null) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "Development code: $devOtp",
@@ -303,17 +308,21 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(18.dp))
-            TextButton(
-                onClick = {
-                    scope.launch {
-                        Session.saveAuth(context, "demo-mode", "+910000000000", "demo@phonedoctor.local")
-                        Session.saveServer(context, server)
-                        onSignedIn()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Skip login — demo mode", color = Blue, fontWeight = FontWeight.SemiBold)
+            if (BuildConfig.DEBUG) {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val saved = Session.saveAuth(context, "demo-mode", "+910000000000", "demo@phonedoctor.local")
+                            if (saved) {
+                                Session.saveServer(context, server)
+                                onSignedIn()
+                            } else error = "Could not securely save this session. Try again."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Skip login — demo mode", color = Blue, fontWeight = FontWeight.SemiBold)
+                }
             }
 
             Spacer(Modifier.height(10.dp))

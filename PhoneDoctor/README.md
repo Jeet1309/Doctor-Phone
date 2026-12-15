@@ -30,7 +30,8 @@ development, the server reads `server/.env` and the repository-root `.env` if pr
 Dev OTP mode returns the OTP in the response and prints it to the console.
 
 With no email provider configured and `OTP_DEV_MODE=true`, the response includes `devOtp`,
-which the app shows on the verify screen. Disable dev mode before release.
+which debug app builds show on the verify screen. Dev mode defaults to off when
+`NODE_ENV=production`; keep it off in release and shared environments.
 
 ### Email OTP delivery
 
@@ -49,14 +50,16 @@ returned in the API response. For production set `OTP_DEV_MODE=false`.
 - `GET /health`
 - `POST /api/auth/request-otp` and `POST /api/auth/verify-otp` — login uses mobile + email; OTP is sent to email. Phone and email are stored only in `users` after successful OTP verification (pending OTPs in `otps` are temporary). Unique phone/email constraints prevent duplicate accounts; conflicting phone/email pairs return HTTP 409. Tokens last 90 days. Blocked accounts (admin) are rejected and `token_version` lets an admin force-logout all devices.
 - `GET /api/models?q=...` — search the seeded mobile catalogue.
-- `GET /api/price?model=...&storage=...` — returns the catalogue current price only. All pricing
+- `GET /api/price?model=...&storage=...&ram=...` — returns the catalogue current price for the
+  exact model variant. Variants are unique by brand, model, storage and RAM; a blank RAM entry is
+  treated as legacy/unspecified until an admin fills it. All pricing
   deductions happen on the device: opened-box 20% first, then age (0.6%/month after 6 months, cap 30%),
   failed checkup tests (3% each, cap 30%), physical "No" answers (2.5% each, cap 25%) and IMEI mismatch
   (5%), applied sequentially with no floor. Skipped/not-tested checks never reduce the offer.
 - `POST /api/imei/lookup` — validates IMEI checksum and proxies the model lookup using
   the server-only `IMEICHECK_API_KEY`; it does not store or log the full IMEI.
 
-Price and IMEI endpoints require a valid login token in production (`OTP_DEV_MODE=false`).
+Model, price and IMEI endpoints require a valid login token in production (`OTP_DEV_MODE=false`).
 Local dev mode permits the demo session. Neither upstream provider key belongs in the APK.
 Final price is calculated on the device from the server catalogue price: deductions are sequential
 (opened-box 20%, age, failed tests, physical issues, IMEI mismatch) with no minimum floor;
@@ -65,18 +68,23 @@ formula; it ships with the app and changes only via an app update.
 
 ### Admin portal
 
-`https://<DOMAIN>/admin` (server-rendered; no framework).
+`https://<DOMAIN>/admin` (server-rendered; no framework). For laptop-only
+testing, use `http://<laptop-LAN-IP>:8080/admin` from the laptop or a phone on the same Wi-Fi.
 
 - First superadmin is bootstrapped from `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`
   when the `admins` table is empty. Change its password after first login and remove the env values.
 - Roles: **superadmin** (everything, admin management), **manager** (users + catalogue),
   **viewer** (read-only).
 - Features: dashboard, user list/search, manual account creation, edit phone/email,
-  block/unblock (kills tokens), force logout, delete; mobile catalogue add/edit price/delete,
-  CSV import (optionally replacing the catalogue) and export; admin creation, disable/reset;
-  full audit log of every mutation.
-- Sessions: DB-backed random tokens in HttpOnly cookies with per-session CSRF; login is
-  rate-limited; the last enabled superadmin cannot be disabled.
+  block/unblock (kills tokens), force logout, delete; mobile catalogue variants by storage and
+  RAM with add/edit price/delete, atomic CSV import (optionally replacing the catalogue) and
+  formula-safe CSV export;
+  admin creation, disable/reset; full audit log of every mutation.
+- Sessions: expiring in-memory random tokens in HttpOnly cookies with per-session CSRF and
+  token-version revocation. Password reset/disable kills existing sessions; a server restart
+  signs out all admins. Login is rate-limited; the last enabled superadmin cannot be disabled.
+  Production cookies are `Secure`; the included Caddy/Compose configuration manages trusted
+  proxy headers.
 
 ### Deploy (Oracle Cloud Always Free)
 
@@ -109,9 +117,30 @@ Configure the Android app's URL from Login → gear icon → server URL.
 1. Phone number → OTP (server) → JWT stored AES-GCM encrypted via Android Keystore.
 2. Dashboard: device specs, battery, storage, RAM, sensor count.
 3. Checkup: ~38 hardware/sensor/wireless tests, results stored locally.
-4. Sell: type/auto-detect model + storage → server catalogue base price minus local sequential
-   deductions for age/checkup failures/physical issues/IMEI mismatch (no floor).
+4. Sell: automatically detects model, RAM and storage → server catalogue current price minus
+   local sequential deductions for age/checkup failures/physical issues/IMEI mismatch (no floor).
 5. Report: certificate with pass/fail and share.
+
+## Tests
+
+Current automated baseline: **124 server checks**, **15 Android JVM tests**, Android
+`lintDebug`, debug/release builds, and a Docker Compose/Caddy smoke test.
+
+```powershell
+# Server integration + isolated adversarial/security suite (fresh temp databases;
+# loopback IMEI mock; no real email or IMEI provider calls)
+cd server
+npm test
+
+# Android pricing, variant detection and API-contract unit tests
+cd ..
+& $gradle :app:testDebugUnitTest
+```
+
+For real-phone, LAN-server and admin-site testing, use the session-driven
+[TESTING.md](TESTING.md) suite. It includes the pre-test intake, hardware matrix,
+admin matrix, server-log review and result templates. The saved security audit is at
+`..\SECURITY_REPORT.md`.
 
 ## Notes
 

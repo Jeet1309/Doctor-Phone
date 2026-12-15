@@ -43,15 +43,16 @@ object Session {
 
     suspend fun current(context: Context): SessionState = flow(context).first()
 
-    suspend fun saveAuth(context: Context, token: String, phone: String, email: String? = null) {
-        val encToken = SecureStore.encrypt(token) ?: return
-        val encPhone = SecureStore.encrypt(phone) ?: return
-        val encEmail = email?.let { SecureStore.encrypt(it) }
+    suspend fun saveAuth(context: Context, token: String, phone: String, email: String? = null): Boolean {
+        val encToken = SecureStore.encrypt(token) ?: return false
+        val encPhone = SecureStore.encrypt(phone) ?: return false
+        val encEmail = email?.let { SecureStore.encrypt(it) ?: return false }
         context.dataStore.edit {
             it[KEY_TOKEN] = encToken
             it[KEY_PHONE] = encPhone
             if (encEmail != null) it[KEY_EMAIL] = encEmail else it.remove(KEY_EMAIL)
         }
+        return true
     }
 
     suspend fun markOnboarded(context: Context) {

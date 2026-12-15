@@ -93,11 +93,13 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 ## Admin portal (server)
 - `/admin` — server-rendered. Bootstrap superadmin from `ADMIN_BOOTSTRAP_EMAIL`/`ADMIN_BOOTSTRAP_PASSWORD`
   (only when the admins table is empty).
-- Roles: superadmin / manager / viewer. Sessions are DB-token cookies (HttpOnly), per-session CSRF,
-  scrypt password hashes, login rate limits.
+- Roles: superadmin / manager / viewer. Sessions are expiring in-memory random-token cookies
+  (HttpOnly, Secure in production), per-session CSRF, token-version revocation, scrypt password
+  hashes and login rate limits. Restarting the server signs out all admins.
 - Users: search, manual create, edit phone/email, block/unblock (kills tokens), force logout
   (`token_version`), delete — all audited.
-- Mobiles: add/edit current price/delete, CSV import (with optional full replace) and CSV export — audited.
+- Mobiles: add/edit current price/delete, atomic CSV import (with optional full replace) and
+  formula-safe CSV export — audited.
 - Admins: create (role), disable, password reset (last superadmin protected) — audited.
 - The old 2k/5k base cut was removed; `mobiles` stores the current price only, and the opened-box 20%
   lives in the device formula.
@@ -106,9 +108,12 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - Login: mobile + email; 6-digit OTP sent to email (Resend/SendGrid via env; dev OTP in dev mode).
   `users` stores phone + email; `otps` keyed by email with cooldown, rate limits, attempt lockout,
   disposable-email blocking and 5-minute expiry.
-- Server catalogue: `server/src/mobiles-seed.json` (131 models) seeds SQLite `mobiles` with current
-  price and base price (current − ₹2,000 below ₹20,000, else − ₹5,000). Endpoints:
-  `GET /api/models?q=`, `GET /api/price?model=&storage=` (base only), `POST /api/imei/lookup`.
+- Server catalogue: `server/src/mobiles-seed.json` (131 models) seeds SQLite `mobiles` with the
+  current price only. A variant is unique by brand + model + storage + RAM; blank RAM is a legacy
+  wildcard until populated. Endpoints: `GET /api/models?q=`, `GET /api/price?model=&storage=&ram=`
+  (current price only), `POST /api/imei/lookup`. Production defaults to `OTP_DEV_MODE=false`.
+- Sell screen detects model, RAM and storage from the phone; users do not select the variant.
+  Detected capacities are rounded to commercial SKUs by `VariantDetector`.
 - Final price is computed on-device (`data/PriceCalculator.kt`): sequential deductions on remaining
   value — age (0.6%/month after 6 months, cap 30%), failed checkup tests (3% each, cap 30%),
   physical "No" answers (2.5% each, cap 25%), IMEI mismatch (5%). No floor. Skipped tests ignored.
@@ -118,15 +123,22 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - Physical screen: IMEI is entered manually and validated locally with the 15-digit Luhn checksum. The
   user-facing lookup/report only says whether the provider model matches the detected phone (Yes/No/
   Unable to verify); it does not display TAC, provider model details or IMEI digits.
-- The local root `.env` supplies `key=` to Gradle; it is ignored by Git and is not packaged as an asset/file.
-  The value is compiled into `BuildConfig` for this testing APK, so it is extractable from the APK. This is
-  temporary; move lookup behind the server before public distribution.
-- Provider: IMEICheck free model/brand endpoint (`alpha.imeicheck.com`). Build-time endpoint/key defaults
-  can be overridden in the app's IMEI lookup Settings. The provider model is compared with Android's
-  detected model/manufacturer and presented only as a simple model-match result.
+- The local root/server `.env` is ignored by Git. Provider credentials are read only by the Node
+  server and are not compiled into the current debug or release APKs.
+- Provider: IMEICheck free model/brand endpoint (`alpha.imeicheck.com`). The server compares the
+  provider's normalized model with Android's detected model/manufacturer and returns only match,
+  mismatch or unknown. Tests use a loopback mock and never consume provider credits.
 - Lookup identifies TAC/model only. It does not verify ownership, blacklist status or authenticity.
 
 ## Known gaps / verification
+- Automated baseline (2026-12-15): 124 server checks, 15 Android JVM tests, Android lint,
+  debug/release builds, emulator pricing/variant smoke, and Docker Compose/Caddy startup.
+  The adversarial suite is `PhoneDoctor/server/test/security-tests.js`; the saved audit is
+  `SECURITY_REPORT.md`.
+- Real-device/LAN/admin testing is driven by `PhoneDoctor/TESTING.md`. It requires real OTP
+  email, a backed-up database and a captured server log.
+- Sell now auto-detects model, RAM and storage. Catalogue variants are unique by brand +
+  model + storage + RAM; blank seed RAM is a legacy wildcard until populated.
 - Latest visual pass: cool light-grey background, white surfaces, slate-blue secondary text/actions and
   restrained green success actions. Home hero is light instead of navy; Checkup score/actions are
   vertically arranged so the certificate label cannot wrap; login/onboarding and price offer surfaces
@@ -134,8 +146,8 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - Accelerometer game now randomizes four separated target positions each play, calibrates against the
   initial sensor baseline, displays live tilt X/Y, and requires both sensor range movement and all four
   target reaches before passing. Target and ball sizes are enlarged for visibility.
-- Emulator has no back camera/flash/audio loopback/BT devices and was offline during the last passes;
-  camera, flash, audio, vibrator, BT, connector must be confirmed on a physical phone.
+- Emulator lacks a real back camera/flash/audio loopback/BT devices; camera, flash, audio,
+  vibrator, BT, connector and other hardware must be confirmed on physical phones.
 - Last emulator run: touch swipes/taps did not register (suspected emulator input quirk after immersive
   changes) — tracked as item 35 in `issues_checklist.csv`.
 - Not yet visually 1:1 with the original: General/Professional tabs, 5-icon Testing bar, circular play

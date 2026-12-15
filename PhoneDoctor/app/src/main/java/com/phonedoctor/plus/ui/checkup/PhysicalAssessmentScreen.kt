@@ -82,26 +82,36 @@ fun PhysicalAssessmentScreen(
     var lookupBusy by remember { mutableStateOf(false) }
     var lookupText by remember { mutableStateOf<String?>(null) }
     var lookupError by remember { mutableStateOf<String?>(null) }
+    var lookupMatch by remember { mutableStateOf<Boolean?>(null) }
+    var lookupRequestId by remember { mutableStateOf(0L) }
     fun runLookup() {
-        lookupBusy = true; lookupError = null; lookupText = null
+        val requestedImei = imei
+        lookupRequestId++
+        val requestId = lookupRequestId
+        lookupBusy = true; lookupError = null; lookupText = null; lookupMatch = null
         scope.launch {
             val session = Session.current(context)
-            ImeiLookup.lookup(session.serverUrl, session.token, imei, detected.displayModel, detected.manufacturer)
+            ImeiLookup.lookup(session.serverUrl, session.token, requestedImei, detected.displayModel, detected.manufacturer)
                 .onSuccess { r ->
+                    if (requestId != lookupRequestId || requestedImei != imei) return@onSuccess
                     val match = when (r.modelMatch) {
                         "match" -> true
                         "mismatch" -> false
                         else -> null
                     }
-                    PhysicalAssessmentStore.saveLookup(context, match)
+                    lookupMatch = match
                     lookupText = when (match) {
                         true -> "Model matches detected phone: Yes"
                         false -> "Model matches detected phone: No"
                         null -> "Model match could not be verified"
                     }
                 }
-                .onFailure { lookupError = "Lookup failed; check connection, API key or provider quota." }
-            lookupBusy = false
+                .onFailure {
+                    if (requestId == lookupRequestId && requestedImei == imei) {
+                        lookupError = "Lookup failed; check connection, API key or provider quota."
+                    }
+                }
+            if (requestId == lookupRequestId) lookupBusy = false
         }
     }
 
@@ -127,7 +137,7 @@ fun PhysicalAssessmentScreen(
             Column(Modifier.fillMaxWidth().background(Bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Button(
                     onClick = {
-                        PhysicalAssessmentStore.save(context, imei, answers.map { it == true }, ageMonths)
+                        PhysicalAssessmentStore.save(context, imei, answers.map { it == true }, ageMonths, lookupMatch)
                         onComplete()
                     },
                     enabled = imeiValid && allAnswered && ageMonths != null,
@@ -160,9 +170,11 @@ fun PhysicalAssessmentScreen(
                                 val value = it.filter(Char::isDigit).take(15)
                                 if (value != imei) {
                                     imei = value
+                                    lookupRequestId++
+                                    lookupBusy = false
+                                    lookupMatch = null
                                     lookupText = null
                                     lookupError = null
-                                    PhysicalAssessmentStore.clearLookup(context)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),

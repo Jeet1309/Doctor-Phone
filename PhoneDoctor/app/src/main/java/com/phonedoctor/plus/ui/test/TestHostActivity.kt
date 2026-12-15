@@ -86,6 +86,7 @@ class TestHostActivity : FragmentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
@@ -178,10 +179,24 @@ private fun TestScreen(
     val host = context as? TestHostActivity
     val requiredPermission = item.needsPermission
     val isLocationTest = item.id == 19
-    val hasRequiredPermission = requiredPermission == null ||
-        ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED ||
-        (isLocationTest && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
-    var permissionResolved by remember(requiredPermission) {
+    val isBluetoothTest = item.id == 24
+    val isModernBluetooth = isBluetoothTest && android.os.Build.VERSION.SDK_INT >= 31
+    val requiredPermissions = when {
+        isLocationTest -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        isModernBluetooth -> listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        requiredPermission != null -> listOf(requiredPermission)
+        else -> emptyList()
+    }
+    val hasRequiredPermission = when {
+        isLocationTest -> requiredPermissions.any {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        requiredPermissions.isNotEmpty() -> requiredPermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        else -> true
+    }
+    var permissionResolved by remember(item.id, requiredPermissions.joinToString()) {
         mutableStateOf(hasRequiredPermission)
     }
     var externalLaunched by remember(item.id) { mutableStateOf(false) }
@@ -220,10 +235,13 @@ private fun TestScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        val granted = if (isLocationTest) {
-            grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        } else {
-            requiredPermission == null || grants[requiredPermission] == true
+        val granted = when {
+            isLocationTest -> grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            isModernBluetooth -> grants[Manifest.permission.BLUETOOTH_SCAN] == true &&
+                grants[Manifest.permission.BLUETOOTH_CONNECT] == true
+            requiredPermission == null -> true
+            else -> grants[requiredPermission] == true
         }
         permissionResolved = true
         if (!granted) {
@@ -249,10 +267,24 @@ private fun TestScreen(
         }
     }
     var secondsRemaining by remember(title) { mutableStateOf(testTimeoutSeconds) }
+    val timerLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var timerResumed by remember(title) { mutableStateOf(true) }
+    DisposableEffect(timerLifecycleOwner, title) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> timerResumed = true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> timerResumed = false
+                else -> Unit
+            }
+        }
+        timerLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { timerLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(title) {
         while (secondsRemaining > 0 && autoResult == null && bigResult == null) {
             kotlinx.coroutines.delay(1000)
-            secondsRemaining--
+            if (timerResumed && !externalLaunched) secondsRemaining--
         }
         if (autoResult == null && bigResult == null) {
             val isLocation = title.lowercase().let { it.contains("gps") || it.contains("location") }
@@ -261,14 +293,9 @@ private fun TestScreen(
         }
     }
 
-    LaunchedEffect(requiredPermission, permissionResolved, item.id) {
-        if (requiredPermission != null && !permissionResolved) {
-            val requested = if (isLocationTest) {
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            } else {
-                arrayOf(requiredPermission)
-            }
-            permissionLauncher.launch(requested)
+    LaunchedEffect(requiredPermissions.joinToString(), permissionResolved, item.id) {
+        if (requiredPermissions.isNotEmpty() && !permissionResolved) {
+            permissionLauncher.launch(requiredPermissions.toTypedArray())
         }
     }
 

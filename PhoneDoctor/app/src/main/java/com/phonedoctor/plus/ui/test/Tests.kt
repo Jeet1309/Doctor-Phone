@@ -1588,9 +1588,15 @@ private fun WifiTest(onAutoResult: (Int, String) -> Unit) {
 private fun CallTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
     val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-    val simReady = tm?.simState == TelephonyManager.SIM_STATE_READY
-    val operator = tm?.networkOperatorName.orEmpty()
-    val service = tm?.serviceState?.state == android.telephony.ServiceState.STATE_IN_SERVICE
+    val canReadPhone = ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_PHONE_STATE) ==
+        PackageManager.PERMISSION_GRANTED
+    val simReady = canReadPhone && tm?.simState == TelephonyManager.SIM_STATE_READY
+    val operator = if (canReadPhone) tm?.networkOperatorName.orEmpty() else ""
+    val service = if (canReadPhone && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        runCatching {
+            tm?.serviceState?.state == android.telephony.ServiceState.STATE_IN_SERVICE
+        }.getOrDefault(false)
+    } else false
     LaunchedEffect(Unit) {
         when {
             tm == null -> onAutoResult(2, "Telephony not available")
@@ -1658,6 +1664,10 @@ private fun CellularTest(onAutoResult: (Int, String) -> Unit) {
 private fun BluetoothTest(onAutoResult: (Int, String) -> Unit) {
     val context = LocalContext.current
     val adapter = remember { android.bluetooth.BluetoothAdapter.getDefaultAdapter() }
+    val canScan = android.os.Build.VERSION.SDK_INT < 31 ||
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+    val canConnect = android.os.Build.VERSION.SDK_INT < 31 ||
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
     var enabled by remember { mutableStateOf(adapter?.isEnabled == true) }
     var found by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
@@ -1674,19 +1684,22 @@ private fun BluetoothTest(onAutoResult: (Int, String) -> Unit) {
             addAction(android.bluetooth.BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { runCatching { context.unregisterReceiver(receiver) }; runCatching { adapter?.cancelDiscovery() } }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+            if (canScan) runCatching { adapter?.cancelDiscovery() }
+        }
     }
 
     LaunchedEffect(Unit) {
         delay(800)
         enabled = adapter?.isEnabled == true
-        if (adapter != null && enabled) {
+        if (adapter != null && enabled && canScan) {
             scanning = true
             runCatching { adapter.startDiscovery() }
             delay(8000)
             scanning = false
             runCatching { adapter.cancelDiscovery() }
-            val bonded = runCatching { adapter.bondedDevices?.size ?: 0 }.getOrDefault(0)
+            val bonded = if (canConnect) runCatching { adapter.bondedDevices?.size ?: 0 }.getOrDefault(0) else 0
             val ok = found > 0 || bonded > 0
             if (!finished) {
                 finished = true
@@ -1694,7 +1707,11 @@ private fun BluetoothTest(onAutoResult: (Int, String) -> Unit) {
             }
         } else if (!finished) {
             finished = true
-            onAutoResult(0, "Bluetooth is off")
+            when {
+                adapter == null -> onAutoResult(2, "Bluetooth not available")
+                !enabled -> onAutoResult(0, "Bluetooth is off")
+                else -> onAutoResult(2, "Bluetooth permission not granted")
+            }
         }
     }
 
