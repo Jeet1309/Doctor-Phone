@@ -80,6 +80,28 @@ ADB hangs the shell tool — always use `C:\Users\jeetg\AppData\Local\Temp\openc
 - **Checkup summary card**: run-all and certificate actions are separate full-width buttons to prevent
   certificate text wrapping vertically on narrow phones.
 
+## Pricing formula (current, on-device)
+1. Server `GET /api/price` returns catalogue **currentPrice** only (admin-managed).
+2. Device applies sequential deductions on remaining value, in order:
+   1) Opened box 20% (always)
+   2) Age 0.6%/month after 6 months (cap 30%) — from the physical age answer
+   3) Failed checkup tests 3% each (cap 30%)
+   4) Physical "No" answers 2.5% each (cap 25%)
+   5) IMEI model mismatch 5%
+3. Skipped/not-tested tests and unanswered physical items cause no deduction. No floor; final rounded to ₹10.
+
+## Admin portal (server)
+- `/admin` — server-rendered. Bootstrap superadmin from `ADMIN_BOOTSTRAP_EMAIL`/`ADMIN_BOOTSTRAP_PASSWORD`
+  (only when the admins table is empty).
+- Roles: superadmin / manager / viewer. Sessions are DB-token cookies (HttpOnly), per-session CSRF,
+  scrypt password hashes, login rate limits.
+- Users: search, manual create, edit phone/email, block/unblock (kills tokens), force logout
+  (`token_version`), delete — all audited.
+- Mobiles: add/edit current price/delete, CSV import (with optional full replace) and CSV export — audited.
+- Admins: create (role), disable, password reset (last superadmin protected) — audited.
+- The old 2k/5k base cut was removed; `mobiles` stores the current price only, and the opened-box 20%
+  lives in the device formula.
+
 ## Email OTP + catalogue pricing
 - Login: mobile + email; 6-digit OTP sent to email (Resend/SendGrid via env; dev OTP in dev mode).
   `users` stores phone + email; `otps` keyed by email with cooldown, rate limits, attempt lockout,

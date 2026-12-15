@@ -1,0 +1,23 @@
+[admin] Bootstrap superadmin created: root@test.local
+Phone Doctor server on http://0.0.0.0:8095
+OTP dev mode: ON · email provider: not configured
+[otp] user1@example.com -> 830040 (dev mode)
+[otp] other1@example.com -> 305561 (dev mode)
+[otp] user1@example.com -> 562839 (dev mode)
+[otp] otp@example.com -> 648574 (dev mode)
+[otp] lock@example.com -> 882514 (dev mode)
+[otp] cool@example.com -> 356532 (dev mode)
+[otp] user1@example.com -> 540671 (dev mode)
+[otp] force@example.com -> 993799 (dev mode)
+[error] body too large
+[otp] bulk0@example.com -> 621147 (dev mode)
+[otp] bulk1@example.com -> 107371 (dev mode)
+[otp] bulk2@example.com -> 488059 (dev mode)
+[otp] bulk3@example.com -> 485234 (dev mode)
+[otp] bulk4@example.com -> 201605 (dev mode)
+[otp] bulk5@example.com -> 223495 (dev mode)
+[otp] bulk6@example.com -> 434252 (dev mode)
+[otp] bulk7@example.com -> 453359 (dev mode)
+[otp] bulk8@example.com -> 670144 (dev mode)
+[otp] bulk9@example.com -> 955497 (dev mode)
+[otp] bulk10@example.com -> 391264 (dev mode)

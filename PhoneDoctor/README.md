@@ -3,8 +3,8 @@
 Native Android device checkup + instant resale offer app.
 
 - **App:** Kotlin + Jetpack Compose (`app/`). Hardware tests run on the phone; price and IMEI lookups use the configured server.
-- **Server:** Node 24 + SQLite (`server/`). Phone OTP/user records, protected IMEI
-  model-match lookup, and cached resale quote/catalog data live here.
+- **Server:** Node 24 + SQLite (`server/`). Email-OTP auth/user records, admin web portal
+  (`/admin`), mobile catalogue and IMEI model-match lookup live here.
 
 ## Build the app
 
@@ -47,18 +47,36 @@ returned in the API response. For production set `OTP_DEV_MODE=false`.
 ### APIs
 
 - `GET /health`
-- `POST /api/auth/request-otp` and `POST /api/auth/verify-otp` — login uses mobile + email; OTP is sent to email. Phone and email are stored only in `users` after successful OTP verification (pending OTPs in `otps` are temporary). Unique phone/email constraints prevent duplicate accounts; conflicting phone/email pairs return HTTP 409. Tokens last 90 days.
+- `POST /api/auth/request-otp` and `POST /api/auth/verify-otp` — login uses mobile + email; OTP is sent to email. Phone and email are stored only in `users` after successful OTP verification (pending OTPs in `otps` are temporary). Unique phone/email constraints prevent duplicate accounts; conflicting phone/email pairs return HTTP 409. Tokens last 90 days. Blocked accounts (admin) are rejected and `token_version` lets an admin force-logout all devices.
 - `GET /api/models?q=...` — search the seeded mobile catalogue.
-- `GET /api/price?model=...&storage=...` — returns the catalogue current price and base price only
-  (current − ₹2,000 if current < ₹20,000, otherwise current − ₹5,000).
+- `GET /api/price?model=...&storage=...` — returns the catalogue current price only. All pricing
+  deductions happen on the device: opened-box 20% first, then age (0.6%/month after 6 months, cap 30%),
+  failed checkup tests (3% each, cap 30%), physical "No" answers (2.5% each, cap 25%) and IMEI mismatch
+  (5%), applied sequentially with no floor. Skipped/not-tested checks never reduce the offer.
 - `POST /api/imei/lookup` — validates IMEI checksum and proxies the model lookup using
   the server-only `IMEICHECK_API_KEY`; it does not store or log the full IMEI.
 
 Price and IMEI endpoints require a valid login token in production (`OTP_DEV_MODE=false`).
 Local dev mode permits the demo session. Neither upstream provider key belongs in the APK.
-Final price is calculated on the device from the server base price: deductions are sequential
-(age, failed tests, physical issues, IMEI mismatch) with no minimum floor; skipped/not-tested
-tests never reduce the offer. Edit `app/.../data/PriceCalculator.kt` to refine the dummy formula.
+Final price is calculated on the device from the server catalogue price: deductions are sequential
+(opened-box 20%, age, failed tests, physical issues, IMEI mismatch) with no minimum floor;
+skipped/not-tested tests never reduce the offer. Edit `app/.../data/PriceCalculator.kt` to refine the
+formula; it ships with the app and changes only via an app update.
+
+### Admin portal
+
+`https://<DOMAIN>/admin` (server-rendered; no framework).
+
+- First superadmin is bootstrapped from `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`
+  when the `admins` table is empty. Change its password after first login and remove the env values.
+- Roles: **superadmin** (everything, admin management), **manager** (users + catalogue),
+  **viewer** (read-only).
+- Features: dashboard, user list/search, manual account creation, edit phone/email,
+  block/unblock (kills tokens), force logout, delete; mobile catalogue add/edit price/delete,
+  CSV import (optionally replacing the catalogue) and export; admin creation, disable/reset;
+  full audit log of every mutation.
+- Sessions: DB-backed random tokens in HttpOnly cookies with per-session CSRF; login is
+  rate-limited; the last enabled superadmin cannot be disabled.
 
 ### Deploy (Oracle Cloud Always Free)
 
@@ -75,7 +93,8 @@ allow SSH/HTTP/HTTPS in the OCI network rules. Then:
 ```bash
 git clone <repo> && cd Doctor-Phone/PhoneDoctor/server
 cp .env.example .env
-# Set DOMAIN, JWT_SECRET, IMEICHECK_API_KEY, OTP_DEV_MODE=false, and RESEND_API_KEY/MAIL_FROM.
+# Set DOMAIN, JWT_SECRET, ADMIN_BOOTSTRAP_EMAIL/PASSWORD, IMEICHECK_API_KEY,
+# OTP_DEV_MODE=false, and RESEND_API_KEY/MAIL_FROM.
 docker compose up -d --build
 ```
 

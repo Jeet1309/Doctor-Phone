@@ -43,7 +43,7 @@ data class Quote(
     @SerializedName("deductions") val deductions: List<Deduction> = emptyList(),
     @SerializedName("ageMonths") val ageMonths: Int? = null,
     @SerializedName("modelMatch") val modelMatch: Boolean? = null,
-    @SerializedName("source") val source: String = "catalogue",
+    @SerializedName("source") val source: String? = null,
     @SerializedName("updatedAt") val updatedAt: Long = 0,
 )
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { registerAdmin } from './admin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -30,7 +31,6 @@ if (!process.env.IMEICHECK_API_KEY && process.env.key) process.env.IMEICHECK_API
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const DEV_MODE = String(process.env.OTP_DEV_MODE || 'true') !== 'false';
-const EXPENSIVE_THRESHOLD = Number(process.env.EXPENSIVE_THRESHOLD || 20000);
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
 db.exec(`
@@ -58,15 +58,46 @@ db.exec(`
     storage TEXT NOT NULL DEFAULT '',
     launch_year INTEGER NOT NULL,
     current_price INTEGER NOT NULL,
-    base_price INTEGER NOT NULL,
+    updated_by TEXT,
+    updated_at INTEGER,
     UNIQUE(brand, model, storage)
   );
 `);
 
 // Migration for databases created before email login.
 db.exec('DROP TABLE IF EXISTS contacts');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    token_version INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    last_login INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS admin_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER,
+    admin_email TEXT,
+    action TEXT NOT NULL,
+    target TEXT,
+    detail TEXT,
+    ip TEXT,
+    created_at INTEGER NOT NULL
+  );
+`);
+const mobileCols = db.prepare('PRAGMA table_info(mobiles)').all().map((c) => c.name);
+if (mobileCols.length && !mobileCols.includes('updated_by')) {
+  db.exec('ALTER TABLE mobiles ADD COLUMN updated_by TEXT');
+  db.exec('ALTER TABLE mobiles ADD COLUMN updated_at INTEGER');
+  db.exec('UPDATE mobiles SET updated_at = NULL');
+}
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+if (!userCols.includes('blocked')) db.exec('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
+if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
 try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL'); } catch { /* ignore */ }
 
 function seedMobiles() {
@@ -76,13 +107,12 @@ function seedMobiles() {
   const exists = db.prepare('SELECT 1 FROM mobiles LIMIT 1').get();
   if (exists) return;
   const insert = db.prepare(`INSERT OR REPLACE INTO mobiles
-    (brand, model, storage, launch_year, current_price, base_price) VALUES (?, ?, ?, ?, ?, ?)`);
+    (brand, model, storage, launch_year, current_price) VALUES (?, ?, ?, ?, ?)`);
   db.exec('BEGIN');
   try {
     for (const r of rows) {
       const current = Number(r.currentPrice);
-      const cut = current < EXPENSIVE_THRESHOLD ? 2000 : 5000;
-      insert.run(r.brand, r.model, r.storage || '', Number(r.launchYear), current, Math.max(1000, current - cut));
+      insert.run(r.brand, r.model, r.storage || '', Number(r.launchYear), Math.max(500, current));
     }
     db.exec('COMMIT');
   } catch (e) {
@@ -91,6 +121,8 @@ function seedMobiles() {
   }
 }
 seedMobiles();
+
+const admin = registerAdmin({ app: { on: () => {} }, db, clientIp, rateLimit, json, readJson, ROOT: __dirname });
 
 const secretFile = path.join(DATA_DIR, 'jwt-secret.txt');
 if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
@@ -107,6 +139,7 @@ function signToken(user) {
     sub: user.id,
     phone: user.phone,
     email: user.email || null,
+    tv: user.token_version ?? 1,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   }));
@@ -331,7 +364,10 @@ function authUser(req) {
   if (!h.startsWith('Bearer ')) return null;
   const claims = verifyToken(h.slice(7));
   if (!claims) return null;
-  return db.prepare('SELECT id, phone, email, created_at, last_login FROM users WHERE id = ?').get(claims.sub) || null;
+  const row = db.prepare('SELECT id, phone, email, blocked, token_version, created_at, last_login FROM users WHERE id = ?').get(claims.sub);
+  if (!row || row.blocked) return null;
+  if ((row.token_version ?? 1) !== (claims.tv ?? 1)) return null;
+  return row;
 }
 
 function cleanText(value, max) {
@@ -345,13 +381,19 @@ const server = http.createServer(async (req, res) => {
   const route = `${req.method} ${url.pathname}`;
 
   try {
+    if (url.pathname.startsWith('/admin')) {
+      const handled = await admin.handle(req, res, url);
+      if (handled !== false) return;
+    }
     if (route === 'GET /health') {
       return json(res, 200, { ok: true, service: 'phone-doctor', devMode: DEV_MODE, time: Date.now() });
     }
 
     if (route === 'GET /api/models') {
+      const user = authUser(req);
+      if (!user && !DEV_MODE) return json(res, 401, { message: 'Unauthorized' });
       const q = cleanText(url.searchParams.get('q') || '', 80).toLowerCase();
-      const rows = db.prepare('SELECT brand, model, storage, launch_year, current_price, base_price FROM mobiles ORDER BY brand, model').all();
+      const rows = db.prepare('SELECT brand, model, storage, launch_year, current_price FROM mobiles ORDER BY brand, model').all();
       const filtered = q ? rows.filter((r) => `${r.brand} ${r.model} ${r.storage}`.toLowerCase().includes(q)) : rows;
       return json(res, 200, { items: filtered.slice(0, 50) });
     }
@@ -374,9 +416,7 @@ const server = http.createServer(async (req, res) => {
         storage: mobile.storage || null,
         launchYear: mobile.launch_year,
         currentPrice: mobile.current_price,
-        basePrice: mobile.base_price,
-        source: 'catalogue',
-        updatedAt: Date.now(),
+        updatedAt: mobile.updated_at || null,
       });
     }
 

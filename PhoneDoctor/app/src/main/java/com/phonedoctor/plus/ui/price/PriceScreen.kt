@@ -306,7 +306,7 @@ private fun OfferCard(quote: Quote, onRefresh: () -> Unit) {
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "Current price ₹${String.format(Locale.US, "%,d", quote.currentPrice)}  ·  Base after 2k/5k cut ₹${String.format(Locale.US, "%,d", quote.basePrice)}",
+                "Catalogue price ₹${String.format(Locale.US, "%,d", quote.currentPrice)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
             )
