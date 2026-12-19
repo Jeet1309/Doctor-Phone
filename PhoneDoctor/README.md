@@ -16,6 +16,16 @@ $gradle = "$env:USERPROFILE\.gradle\wrapper\dists\gradle-9.4.1-bin\56ikwqv17gxd4
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 
+For real OTP/LAN testing, build the non-demo QA APK:
+
+```powershell
+& $gradle -p . :app:assembleQa
+```
+
+QA APK: `app/build/outputs/apk/qa/app-qa.apk`. It is debug-key signed for installation,
+non-debuggable, hides development OTP/demo login, and allows HTTP only so a phone on the
+same Wi-Fi can reach the laptop server. Do not distribute it publicly.
+
 Requires: Android SDK platform 37 / build-tools 37, JDK 17+.
 
 ## Run the auth server

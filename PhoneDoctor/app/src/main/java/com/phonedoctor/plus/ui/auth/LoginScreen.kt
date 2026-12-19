@@ -292,7 +292,7 @@ fun LoginScreen(
                         )
                     }
                 }
-                if (BuildConfig.DEBUG && devOtp != null) {
+                if (BuildConfig.ALLOW_DEMO_LOGIN && devOtp != null) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "Development code: $devOtp",
@@ -308,7 +308,7 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(18.dp))
-            if (BuildConfig.DEBUG) {
+            if (BuildConfig.ALLOW_DEMO_LOGIN) {
                 TextButton(
                     onClick = {
                         scope.launch {

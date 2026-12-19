@@ -14,16 +14,24 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         vectorDrawables { useSupportLibrary = true }
+        buildConfigField("boolean", "ALLOW_DEMO_LOGIN", "false")
     }
 
     buildTypes {
         debug {
             manifestPlaceholders["usesCleartext"] = "true"
+            buildConfigField("boolean", "ALLOW_DEMO_LOGIN", "true")
         }
         release {
             manifestPlaceholders["usesCleartext"] = "false"
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("qa") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            manifestPlaceholders["usesCleartext"] = "true"
+            buildConfigField("boolean", "ALLOW_DEMO_LOGIN", "false")
         }
     }
 

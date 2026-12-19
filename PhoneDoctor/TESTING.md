@@ -4,6 +4,12 @@ This is the working test plan for real usage with the laptop as the server and a
 phone as the client. It covers the Android app, the server, the admin site, and the
 interaction between them.
 
+**Use the QA APK:** `D:\doctor phone\PhoneDoctor-test.apk` (also on Desktop).
+It is signed with the local debug certificate so it installs for testing, but it is
+non-debuggable, has demo login and development OTP display disabled, and permits HTTP
+for the laptop-LAN test only. Do not distribute it publicly. Build it with
+`:app:assembleQa` if it needs refreshing.
+
 It is not a substitute for the automated suites. It is the record of what a human tester
 does, what they observe, and what the server-side reviewer checks afterward.
 
@@ -30,12 +36,30 @@ does, what they observe, and what the server-side reviewer checks afterward.
 |---|---|---|
 | Server | Node on laptop, port 8080 | Docker Compose + Caddy HTTPS |
 | Phone connection | Same Wi-Fi, `http://<laptop-IPv4>:8080` | `https://<domain>` |
-| App build | Debug APK over HTTP | Signed release over HTTPS |
+| App build | QA APK over HTTP | Signed release over HTTPS |
 | Email | Real provider, `OTP_DEV_MODE=false` | Real provider |
 | Database | Local persistent test database | `auth_data` volume |
 | Admin site | `http://<laptop-IPv4>:8080/admin` | `https://<domain>/admin` |
 
-The debug APK is required for the laptop HTTP test. Release builds block cleartext HTTP.
+The QA APK is required for the laptop HTTP test. Release builds block cleartext HTTP.
+
+**OTP prerequisite:** the laptop currently has `OTP_DEV_MODE=false`, but no Resend or
+SendGrid API key or sender address is configured. Until one provider is configured in the
+ignored `.env`, OTP requests correctly return 503 and no real OTP can be delivered. Do not
+switch the QA APK back to the debug build to bypass this; configure a provider or pause
+real OTP testing.
+
+## Immediate test scope
+
+The first live-phone phase is **real OTP login and mobile price lookup only**. Do not run
+admin role, user deletion, catalogue replacement, or admin-reset tests during this phase.
+Those admin cases remain in this document for a later dedicated session.
+
+Before testing a phone's price, check that its detected marketing model, RAM and storage
+match a catalogue row. The 131 seed rows currently have blank RAM, which is treated as a
+legacy wildcard. If the model or storage is absent, mark pricing `BLOCKED: catalogue row
+missing`; do not test admin UI now. We can add the exact variant as controlled setup after
+you provide the phone details, then resume price testing.
 
 ## Required pre-test intake
 
@@ -85,6 +109,11 @@ Use a dedicated terminal. Keep the window open for the whole session.
 cd "D:\doctor phone\PhoneDoctor\server"
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 New-Item -ItemType Directory -Force .\logs | Out-Null
+# Keep first-phase test accounts/catalogue separate from any existing local data.
+New-Item -ItemType Directory -Force .\data\real-device-test | Out-Null
+$env:DATA_DIR = (Resolve-Path .\data\real-device-test).Path
+# The ignored repository-root .env must contain OTP_DEV_MODE=false and a configured
+# RESEND_API_KEY or SENDGRID_API_KEY plus MAIL_FROM before real OTP can work.
 # Confirm the intended .env is loaded. Do not print its contents.
 node src/server.js 2>&1 | Tee-Object -FilePath ".\logs\real-device-$stamp.log"
 ```
